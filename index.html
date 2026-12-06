@@ -37,9 +37,10 @@ let mode='2d',shape={'2d':'circle','3d':'cube'},color='#ffb454';
 const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz',cube:'Kub',sphere:'Shar',cone:'Konus',torus:'Halqa'};
 const list={'2d':['circle','square','triangle','star'],'3d':['cube','sphere','cone','torus']};
 const colors=['#ffb454','#ff6b6b','#6ee7b7','#7cc4ff','#c792ff','#ffffff'];
-const shapes2=[],strokes=[],history=[];
-const DWELL=650;let dwell={b:null,t:0,done:false};
-let vw=640,vh=480,curStroke=null,lastDot=null,W=1,H=1,hands=[],lm=null,lastT=-1,cool=0,uiCool=0,btns=[],zoneTop=0,zoneBot=0;
+const tags={grab:'Ushlash',rot:'Burish',point:'Bosish'};
+const objs=[],DWELL=650;
+let dwell={b:null,t:0,done:false},grab=null,rot=null;
+let vw=640,vh=480,W=1,H=1,hands=[],lm=null,lastT=-1,btns=[],started=false;
 
 /* three.js */
 const renderer=new THREE.WebGLRenderer({canvas:c3,alpha:true,antialias:true});
@@ -48,119 +49,121 @@ const scene=new THREE.Scene();
 const cam=new THREE.OrthographicCamera(0,1,0,-1,-2000,2000);
 scene.add(new THREE.AmbientLight(0xffffff,.9));
 const dl=new THREE.DirectionalLight(0xffffff,1.6);dl.position.set(200,300,600);scene.add(dl);
-const group=new THREE.Group();scene.add(group);
 const geos={cube:()=>new THREE.BoxGeometry(1,1,1),sphere:()=>new THREE.SphereGeometry(.5,32,24),cone:()=>new THREE.ConeGeometry(.5,1,32),torus:()=>new THREE.TorusGeometry(.35,.13,16,48)};
-const mk=(t,col,ghost)=>new THREE.Mesh(geos[t](),ghost?new THREE.MeshBasicMaterial({color:col,wireframe:true}):new THREE.MeshStandardMaterial({color:col,roughness:.4,metalness:.1}));
-let ghost=null;
-function setGhost(){if(ghost){scene.remove(ghost);ghost.geometry.dispose();ghost.material.dispose()}ghost=mk(shape['3d'],color,true);ghost.visible=false;scene.add(ghost)}
+const mk=(t,c)=>new THREE.Mesh(geos[t](),new THREE.MeshStandardMaterial({color:c,roughness:.4,metalness:.1}));
+const drop=o=>{if(o.mesh){scene.remove(o.mesh);o.mesh.geometry.dispose();o.mesh.material.dispose()}};
 
 /* kamera ichidagi tugmalar */
 function layout(){
-  btns=[];const n=8,g=6,bw=(W-g*(n+1))/n,bh=Math.max(36,H*.085);
+  btns=[];const n=9,g=6,bw=(W-g*(n+1))/n,bh=Math.max(36,H*.085);
   const top=[{k:'mode',v:'2d',t:'2D'},{k:'mode',v:'3d',t:'3D'}];
   list[mode].forEach(s=>top.push({k:'shape',v:s,t:names[s]}));
-  top.push({k:'undo',t:'Ortga'},{k:'clear',t:'Tozalash'});
+  top.push({k:'add',t:'Qo\'shish'},{k:'undo',t:'Ortga'},{k:'clear',t:'Tozalash'});
   top.forEach((b,i)=>btns.push({...b,x:g+i*(bw+g),y:g,w:bw,h:bh}));
   const cw=Math.min(bh*1.1,W/8),total=colors.length*cw+(colors.length-1)*g,x0=(W-total)/2;
   colors.forEach((c,i)=>btns.push({k:'color',v:c,x:x0+i*(cw+g),y:H-bh-g,w:cw,h:bh}));
-  zoneTop=bh+2*g;zoneBot=H-bh-2*g;
 }
 function act(b){
-  if(b.k==='mode'){mode=b.v;layout();if(mode==='3d')setGhost()}
-  else if(b.k==='shape'){shape[mode]=b.v;if(mode==='3d')setGhost()}
-  else if(b.k==='color'){color=b.v;if(mode==='3d')setGhost()}
-  else if(b.k==='undo'){const h=history.pop();if(!h)return;if(h.k==='2d')shapes2.splice(shapes2.indexOf(h.o),1);else if(h.k==='stroke')strokes.splice(strokes.indexOf(h.o),1);else{group.remove(h.o);h.o.geometry.dispose();h.o.material.dispose()}}
-  else if(b.k==='clear'){shapes2.length=strokes.length=history.length=0;[...group.children].forEach(o=>{group.remove(o);o.geometry.dispose();o.material.dispose()})}
+  if(b.k==='mode'){mode=b.v;layout()}
+  else if(b.k==='shape')shape[mode]=b.v;
+  else if(b.k==='color')color=b.v;
+  else if(b.k==='add'){
+    const n=objs.length,o={d:mode,t:shape[mode],c:color,x:W/2+((n%5)-2)*28,y:H/2+((n%3)-1)*28,s:Math.min(W,H)*.22,rx:.5,ry:.7};
+    if(mode==='3d'){o.mesh=mk(o.t,o.c);scene.add(o.mesh)}
+    objs.push(o);
+  }
+  else if(b.k==='undo'){const o=objs.pop();if(o){drop(o);if(grab&&grab.o===o)grab=null;if(rot&&rot.o===o)rot=null}}
+  else if(b.k==='clear'){objs.forEach(drop);objs.length=0;grab=rot=null}
 }
 const isOn=b=>(b.k==='mode'&&b.v===mode)||(b.k==='shape'&&b.v===shape[mode])||(b.k==='color'&&b.v===color);
-function drawBtns(hover,prog=0){
+function drawBtns(hover,prog){
   for(const b of btns){
-    const on=isOn(b),hv=b===hover;
-    ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,8);
-    ctx.fillStyle=b.k==='color'?b.v:(hv?'rgba(255,180,84,.55)':'rgba(14,23,38,.78)');ctx.fill();
-    if(hv&&prog>0&&b.k!=='color'){ctx.save();ctx.clip();ctx.fillStyle='rgba(255,180,84,.8)';ctx.fillRect(b.x,b.y,b.w*prog,b.h);ctx.restore();ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,8)}
-    if(hv&&prog>0&&b.k==='color'){ctx.beginPath();ctx.arc(b.x+b.w/2,b.y+b.h/2,Math.min(b.w,b.h)/2+4,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.strokeStyle='#ffb454';ctx.lineWidth=4;ctx.stroke();ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,8)}
-    ctx.lineWidth=on||hv?3:1.5;ctx.strokeStyle=on||hv?'#ffb454':'rgba(232,238,247,.35)';ctx.stroke();
+    const on=isOn(b),hv=b===hover,rr=()=>{ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,8)};
+    rr();ctx.fillStyle=b.k==='color'?b.v:(hv?'rgba(255,180,84,.35)':'rgba(14,23,38,.78)');ctx.fill();
+    if(hv&&prog>0){
+      if(b.k==='color'){ctx.beginPath();ctx.arc(b.x+b.w/2,b.y+b.h/2,Math.min(b.w,b.h)/2+4,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.strokeStyle='#ffb454';ctx.lineWidth=4;ctx.stroke()}
+      else{ctx.save();rr();ctx.clip();ctx.fillStyle='rgba(255,180,84,.8)';ctx.fillRect(b.x,b.y,b.w*prog,b.h);ctx.restore()}
+    }
+    rr();ctx.lineWidth=on||hv?3:1.5;ctx.strokeStyle=on||hv?'#ffb454':'rgba(232,238,247,.35)';ctx.stroke();
     if(b.t){ctx.fillStyle='#e8eef7';ctx.textAlign='center';ctx.textBaseline='middle';
       ctx.font=`600 ${Math.min(b.h*.38,b.w/(b.t.length*.62),15)}px "Trebuchet MS",sans-serif`;ctx.fillText(b.t,b.x+b.w/2,b.y+b.h/2)}
   }
 }
-
 function resize(){W=stage.clientWidth;H=stage.clientHeight;c2.width=W;c2.height=H;renderer.setSize(W,H,false);cam.right=W;cam.bottom=-H;cam.updateProjectionMatrix();layout()}
 addEventListener('resize',resize);
 
-/* qo'l yordamchilari */
+/* qo'l holatlari */
 const map=(nx,ny)=>{const k=Math.max(W/vw,H/vh);return{x:(W-vw*k)/2+(1-nx)*vw*k,y:(H-vh*k)/2+ny*vh*k}};
-const pt=l=>map((l[4].x+l[8].x)/2,(l[4].y+l[8].y)/2);
-const pinched=l=>Math.hypot(l[4].x-l[8].x,l[4].y-l[8].y)<Math.hypot(l[0].x-l[9].x,l[0].y-l[9].y)*.35;
+const D=(a,b)=>Math.hypot((a.x-b.x)*vw,(a.y-b.y)*vh);
+const ext=(l,t,p)=>D(l[0],l[t])>D(l[0],l[p])*1.15,cur=(l,t,p)=>D(l[0],l[t])<D(l[0],l[p])*1.05;
+function pose(l){
+  const hs=D(l[0],l[9]),tips=[4,8,12,16,20].map(i=>l[i]);
+  const c={x:tips.reduce((a,t)=>a+t.x,0)/5,y:tips.reduce((a,t)=>a+t.y,0)/5};
+  if(Math.max(...tips.map(t=>D(t,c)))<hs*.6)return{k:'grab',p:map(c.x,c.y)};
+  const i=ext(l,8,6),m=ext(l,12,10),r=cur(l,16,14),k=cur(l,20,18);
+  if(i&&m&&r&&k)return{k:'rot',p:map((l[8].x+l[12].x)/2,(l[8].y+l[12].y)/2)};
+  if(i&&cur(l,12,10)&&r&&k)return{k:'point',p:map(l[8].x,l[8].y)};
+  return{k:'none',p:map(c.x,c.y)};
+}
+const hit=(p,d)=>{let b=null,bd=1e9;for(const o of objs){if(d&&o.d!==d)continue;const q=Math.hypot(o.x-p.x,o.y-p.y);if(q<o.s*.6+24&&q<bd){b=o;bd=q}}return b};
 
-function path(t,x,y,s,r){
+function path(t,x,y,s){
   const h=s/2;ctx.beginPath();
   if(t==='circle'){ctx.arc(x,y,h,0,7);return}
-  const P=(px,py)=>[x+px*Math.cos(r)-py*Math.sin(r),y+px*Math.sin(r)+py*Math.cos(r)],pts=[];
-  if(t==='square')pts.push(P(-h,-h),P(h,-h),P(h,h),P(-h,h));
-  else if(t==='triangle')pts.push(P(0,-h),P(h,h*.8),P(-h,h*.8));
-  else for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,q=i%2?h*.45:h;pts.push(P(Math.cos(a)*q,Math.sin(a)*q))}
-  pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
-}
-
-function commit(p){
-  if(mode==='2d'){const o={t:shape['2d'],c:color,...p};shapes2.push(o);history.push({k:'2d',o})}
-  else{const m=mk(shape['3d'],color,false);m.position.set(p.x,-p.y,0);m.scale.setScalar(p.s);m.rotation.z=-p.r;group.add(m);history.push({k:'3d',o:m})}
+  let pts;
+  if(t==='square')pts=[[-h,-h],[h,-h],[h,h],[-h,h]];
+  else if(t==='triangle')pts=[[0,-h],[h,h*.8],[-h,h*.8]];
+  else pts=Array.from({length:10},(_,i)=>{const a=i*Math.PI/5-Math.PI/2,q=i%2?h*.45:h;return[Math.cos(a)*q,Math.sin(a)*q]});
+  pts.forEach((p,i)=>i?ctx.lineTo(x+p[0],y+p[1]):ctx.moveTo(x+p[0],y+p[1]));ctx.closePath();
 }
 
 function loop(){
   requestAnimationFrame(loop);
   if(!lm||video.readyState<2)return;
   if(video.currentTime!==lastT){lastT=video.currentTime;hands=lm.detectForVideo(video,performance.now()).landmarks||[]}
-  const now=performance.now();let prev=null,hover=null;
-  const pts=hands.map(pt);
-  const tips=hands.map(h=>map(h[8].x,h[8].y));
+  const now=performance.now(),ps=hands.map(pose);
+  const G=ps.filter(q=>q.k==='grab'),R=ps.find(q=>q.k==='rot'),P=ps.find(q=>q.k==='point');
 
-  /* tugmalar: ko'rsatkich barmoq uchini tugma ustida ushlab turish bilan bosiladi */
-  let prog=0;
-  for(const p of tips){const b=btns.find(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h);if(b){hover=b;break}}
+  /* tugmalar: ko'rsatkich barmoqni tugma ustida ushlab turing */
+  let hover=P?btns.find(b=>P.p.x>=b.x&&P.p.x<=b.x+b.w&&P.p.y>=b.y&&P.p.y<=b.y+b.h)||null:null,prog=0;
   if(hover!==dwell.b)dwell={b:hover,t:now,done:false};
-  if(hover&&!dwell.done){
-    prog=Math.min(1,(now-dwell.t)/DWELL);
-    if(prog>=1){act(hover);dwell.done=true;prog=0}
-  }
-  const inUI=tips.some(p=>p.y<zoneTop||p.y>zoneBot);
+  if(hover&&!dwell.done){prog=Math.min(1,(now-dwell.t)/DWELL);if(prog>=1){act(hover);dwell.done=true;prog=0}}
 
-  if(inUI){curStroke=null;lastDot=null}
-  else if(hands.length>=2){
-    let [a,b]=[pts[0],pts[1]];if(a.x>b.x)[a,b]=[b,a];
-    const s=Math.hypot(b.x-a.x,b.y-a.y);
-    prev={x:(a.x+b.x)/2,y:(a.y+b.y)/2,s,r:Math.atan2(b.y-a.y,b.x-a.x)};
-    curStroke=null;lastDot=null;
-    if(s>40&&pinched(hands[0])&&pinched(hands[1])&&now>cool){commit(prev);cool=now+900}
-  }else if(hands.length===1&&pinched(hands[0])){
-    const p=pts[0];
-    if(mode==='2d'){
-      if(!curStroke){curStroke={c:color,p:[]};strokes.push(curStroke);history.push({k:'stroke',o:curStroke})}
-      const l=curStroke.p[curStroke.p.length-1];if(!l||Math.hypot(p.x-l.x,p.y-l.y)>4)curStroke.p.push(p);
-    }else if(!lastDot||Math.hypot(p.x-lastDot.x,p.y-lastDot.y)>16){
-      const m=mk('sphere',color,false);m.position.set(p.x,-p.y,0);m.scale.setScalar(16);group.add(m);history.push({k:'3d',o:m});lastDot=p;
+  /* besh barmoq to'plansa: ushlab siljitish; ikki qo'l bilan kattalashtirish */
+  if(G.length){
+    const two=G.length>1,p=two?{x:(G[0].p.x+G[1].p.x)/2,y:(G[0].p.y+G[1].p.y)/2}:G[0].p;
+    const d=two?Math.hypot(G[0].p.x-G[1].p.x,G[0].p.y-G[1].p.y):0;
+    if(!grab){const o=hit(p)||(two&&(hit(G[0].p)||hit(G[1].p)));if(o)grab={o,two:null,t:now}}
+    if(grab){
+      if(grab.two!==two){grab.two=two;grab.dx=grab.o.x-p.x;grab.dy=grab.o.y-p.y;grab.d0=d;grab.s0=grab.o.s}
+      grab.o.x=p.x+grab.dx;grab.o.y=p.y+grab.dy;
+      if(two&&grab.d0>20)grab.o.s=Math.max(40,Math.min(Math.min(W,H)*.95,grab.s0*d/grab.d0));
+      grab.t=now;
     }
-  }else{curStroke=null;lastDot=null}
+  }else if(grab&&now-grab.t>250)grab=null;
 
-  /* 2D qatlam */
-  ctx.clearRect(0,0,W,H);ctx.lineJoin=ctx.lineCap='round';
-  for(const o of shapes2){path(o.t,o.x,o.y,o.s,o.r);ctx.globalAlpha=.35;ctx.fillStyle=o.c;ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=o.c;ctx.lineWidth=3;ctx.stroke()}
-  for(const s of strokes){ctx.strokeStyle=s.c;ctx.lineWidth=5;ctx.beginPath();s.p.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.stroke()}
-  if(prev&&mode==='2d'){path(shape['2d'],prev.x,prev.y,prev.s,prev.r);ctx.setLineDash([8,6]);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([])}
+  /* ko'rsatkich + o'rta barmoq: 3D shaklni burish */
+  if(R){
+    if(!rot){const o=hit(R.p,'3d');if(o)rot={o,x:R.p.x,y:R.p.y,t:now}}
+    if(rot){rot.o.ry+=(R.p.x-rot.x)*.012;rot.o.rx+=(R.p.y-rot.y)*.012;rot.x=R.p.x;rot.y=R.p.y;rot.t=now}
+  }else if(rot&&now-rot.t>250)rot=null;
+
+  /* chizish */
+  ctx.clearRect(0,0,W,H);
+  for(const o of objs){
+    if(o.d==='2d'){path(o.t,o.x,o.y,o.s);ctx.globalAlpha=.35;ctx.fillStyle=o.c;ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=o.c;ctx.lineWidth=3;ctx.stroke()}
+    else{o.mesh.position.set(o.x,-o.y,0);o.mesh.scale.setScalar(o.s);o.mesh.rotation.set(o.rx,o.ry,0)}
+  }
+  for(const [st,col] of [[grab,'#ffb454'],[rot,'#7cc4ff']])if(st){ctx.beginPath();ctx.arc(st.o.x,st.o.y,st.o.s*.6+8,0,7);ctx.setLineDash([8,6]);ctx.strokeStyle=col;ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([])}
   drawBtns(hover,prog);
-  for(const h of hands){h.forEach((q,i)=>{const key=i===4||i===8;ctx.beginPath();const m=map(q.x,q.y);ctx.arc(m.x,m.y,key?5:2.5,0,7);ctx.fillStyle=key?'#ffb454':'rgba(232,238,247,.8)';ctx.fill();if(i===8){ctx.beginPath();ctx.arc(m.x,m.y,12,0,7);ctx.strokeStyle='#ffb454';ctx.lineWidth=2;ctx.stroke()}})}
-
-  /* 3D qatlam */
-  group.children.forEach(m=>{m.rotation.y+=.01});
-  ghost.visible=mode==='3d'&&!!prev;
-  if(ghost.visible){ghost.position.set(prev.x,-prev.y,0);ghost.scale.setScalar(prev.s);ghost.rotation.z=-prev.r;ghost.rotation.y=now/1500}
+  hands.forEach((h,hi)=>{
+    h.forEach((q,i)=>{const key=i===4||i===8,m=map(q.x,q.y);ctx.beginPath();ctx.arc(m.x,m.y,key?5:2.5,0,7);ctx.fillStyle=key?'#ffb454':'rgba(232,238,247,.8)';ctx.fill()});
+    const t=tags[ps[hi].k];if(t){ctx.fillStyle='#ffb454';ctx.font='600 13px "Trebuchet MS",sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(t,ps[hi].p.x,ps[hi].p.y-16)}
+  });
   renderer.render(scene,cam);
 }
 
 /* sahifa ochilishi bilan avtomatik ishga tushadi */
-let started=false;
 async function start(){
   $('#retry').style.display='none';msg.className='';msg.textContent='Kamerani yoqish uchun ruxsat bering: brauzer so\'raganda "Ruxsat berish"ni bosing.';
   try{
@@ -170,9 +173,9 @@ async function start(){
     msg.textContent='Qo\'l modeli yuklanmoqda...';
     const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
     lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2});
-    resize();setGhost();
-    msg.className='hint';setTimeout(()=>msg.classList.add('gone'),9000);
-    msg.textContent='Tugmani bosish: ko\'rsatkich barmoq uchini tugma ustida bir lahza ushlab turing. Ikki qo\'l orasida shakl paydo bo\'ladi, ikkalasi bilan chimchilasangiz qo\'yiladi.';
+    resize();
+    msg.className='hint';setTimeout(()=>msg.classList.add('gone'),16000);
+    msg.textContent='Tugma: ko\'rsatkich barmoqni cho\'zib tugma ustida ushlab turing. Siljitish: besh barmoqni bir joyga to\'plang (ikki qo\'l bilan kattalashtirish). 3D burish: ko\'rsatkich va o\'rta barmoqni cho\'zib harakatlantiring.';
     if(!started){started=true;loop()}
   }catch(e){
     msg.textContent='Ishga tushmadi: '+(e&&e.message?e.message:e)+'. Sahifani https:// yoki localhost orqali oching va kameraga ruxsat bering.';
@@ -180,7 +183,7 @@ async function start(){
   }
 }
 $('#retry').onclick=start;
-resize();setGhost();start();
+resize();start();
 </script>
 </body>
 </html>
