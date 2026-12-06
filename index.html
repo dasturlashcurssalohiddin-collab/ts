@@ -38,6 +38,7 @@ const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz
 const list={'2d':['circle','square','triangle','star'],'3d':['cube','sphere','cone','torus']};
 const colors=['#ffb454','#ff6b6b','#6ee7b7','#7cc4ff','#c792ff','#ffffff'];
 const shapes2=[],strokes=[],history=[];
+const DWELL=650;let dwell={b:null,t:0,done:false};
 let vw=640,vh=480,curStroke=null,lastDot=null,W=1,H=1,hands=[],lm=null,lastT=-1,cool=0,uiCool=0,btns=[],zoneTop=0,zoneBot=0;
 
 /* three.js */
@@ -72,11 +73,13 @@ function act(b){
   else if(b.k==='clear'){shapes2.length=strokes.length=history.length=0;[...group.children].forEach(o=>{group.remove(o);o.geometry.dispose();o.material.dispose()})}
 }
 const isOn=b=>(b.k==='mode'&&b.v===mode)||(b.k==='shape'&&b.v===shape[mode])||(b.k==='color'&&b.v===color);
-function drawBtns(hover){
+function drawBtns(hover,prog=0){
   for(const b of btns){
     const on=isOn(b),hv=b===hover;
     ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,8);
     ctx.fillStyle=b.k==='color'?b.v:(hv?'rgba(255,180,84,.55)':'rgba(14,23,38,.78)');ctx.fill();
+    if(hv&&prog>0&&b.k!=='color'){ctx.save();ctx.clip();ctx.fillStyle='rgba(255,180,84,.8)';ctx.fillRect(b.x,b.y,b.w*prog,b.h);ctx.restore();ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,8)}
+    if(hv&&prog>0&&b.k==='color'){ctx.beginPath();ctx.arc(b.x+b.w/2,b.y+b.h/2,Math.min(b.w,b.h)/2+4,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.strokeStyle='#ffb454';ctx.lineWidth=4;ctx.stroke();ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,8)}
     ctx.lineWidth=on||hv?3:1.5;ctx.strokeStyle=on||hv?'#ffb454':'rgba(232,238,247,.35)';ctx.stroke();
     if(b.t){ctx.fillStyle='#e8eef7';ctx.textAlign='center';ctx.textBaseline='middle';
       ctx.font=`600 ${Math.min(b.h*.38,b.w/(b.t.length*.62),15)}px "Trebuchet MS",sans-serif`;ctx.fillText(b.t,b.x+b.w/2,b.y+b.h/2)}
@@ -112,13 +115,17 @@ function loop(){
   if(video.currentTime!==lastT){lastT=video.currentTime;hands=lm.detectForVideo(video,performance.now()).landmarks||[]}
   const now=performance.now();let prev=null,hover=null;
   const pts=hands.map(pt);
+  const tips=hands.map(h=>map(h[8].x,h[8].y));
 
-  /* tugmalar: chimchilab bosiladi */
-  pts.forEach((p,i)=>{
-    const b=btns.find(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h);
-    if(b){hover=b;if(pinched(hands[i])&&now>uiCool){act(b);uiCool=now+700}}
-  });
-  const inUI=pts.some(p=>p.y<zoneTop||p.y>zoneBot);
+  /* tugmalar: ko'rsatkich barmoq uchini tugma ustida ushlab turish bilan bosiladi */
+  let prog=0;
+  for(const p of tips){const b=btns.find(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h);if(b){hover=b;break}}
+  if(hover!==dwell.b)dwell={b:hover,t:now,done:false};
+  if(hover&&!dwell.done){
+    prog=Math.min(1,(now-dwell.t)/DWELL);
+    if(prog>=1){act(hover);dwell.done=true;prog=0}
+  }
+  const inUI=tips.some(p=>p.y<zoneTop||p.y>zoneBot);
 
   if(inUI){curStroke=null;lastDot=null}
   else if(hands.length>=2){
@@ -142,8 +149,8 @@ function loop(){
   for(const o of shapes2){path(o.t,o.x,o.y,o.s,o.r);ctx.globalAlpha=.35;ctx.fillStyle=o.c;ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=o.c;ctx.lineWidth=3;ctx.stroke()}
   for(const s of strokes){ctx.strokeStyle=s.c;ctx.lineWidth=5;ctx.beginPath();s.p.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.stroke()}
   if(prev&&mode==='2d'){path(shape['2d'],prev.x,prev.y,prev.s,prev.r);ctx.setLineDash([8,6]);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([])}
-  drawBtns(hover);
-  for(const h of hands){h.forEach((q,i)=>{const key=i===4||i===8;ctx.beginPath();const m=map(q.x,q.y);ctx.arc(m.x,m.y,key?5:2.5,0,7);ctx.fillStyle=key?'#ffb454':'rgba(232,238,247,.8)';ctx.fill()})}
+  drawBtns(hover,prog);
+  for(const h of hands){h.forEach((q,i)=>{const key=i===4||i===8;ctx.beginPath();const m=map(q.x,q.y);ctx.arc(m.x,m.y,key?5:2.5,0,7);ctx.fillStyle=key?'#ffb454':'rgba(232,238,247,.8)';ctx.fill();if(i===8){ctx.beginPath();ctx.arc(m.x,m.y,12,0,7);ctx.strokeStyle='#ffb454';ctx.lineWidth=2;ctx.stroke()}})}
 
   /* 3D qatlam */
   group.children.forEach(m=>{m.rotation.y+=.01});
@@ -165,7 +172,7 @@ async function start(){
     lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2});
     resize();setGhost();
     msg.className='hint';setTimeout(()=>msg.classList.add('gone'),9000);
-    msg.textContent='Tugmani tanlash: ko\'rsatkich va bosh barmoqni birlashtiring (chimchilang). Ikki qo\'l orasida shakl paydo bo\'ladi, ikkalasi bilan chimchilasangiz qo\'yiladi.';
+    msg.textContent='Tugmani bosish: ko\'rsatkich barmoq uchini tugma ustida bir lahza ushlab turing. Ikki qo\'l orasida shakl paydo bo\'ladi, ikkalasi bilan chimchilasangiz qo\'yiladi.';
     if(!started){started=true;loop()}
   }catch(e){
     msg.textContent='Ishga tushmadi: '+(e&&e.message?e.message:e)+'. Sahifani https:// yoki localhost orqali oching va kameraga ruxsat bering.';
