@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Qo'l bilan shakl yasash</title>
+<style>
+:root{--bg:#0e1726;--panel:#16233a;--line:#2a3b58;--fg:#e8eef7;--mut:#8fa3c2;--acc:#ffb454}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#000;color:var(--fg);font:15px/1.45 "Trebuchet MS",system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0;background:#000;overflow:hidden}
+#stage>*{position:absolute;inset:0;width:100%;height:100%;display:block}
+#video{transform:scaleX(-1);object-fit:cover;opacity:.9}
+#msg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(90%,560px);text-align:center;background:rgba(14,23,38,.88);border:1px solid var(--line);border-radius:10px;padding:14px 18px;transition:opacity .6s}
+#msg.hint{top:calc(max(36px,8.5vh) + 28px);transform:translateX(-50%);font-size:14px;color:var(--mut)}
+#msg.gone{opacity:0;pointer-events:none}
+#retry{display:none;position:fixed;left:50%;top:calc(50% + 70px);transform:translateX(-50%);background:var(--acc);color:#1a1205;border:0;border-radius:8px;padding:10px 20px;font:inherit;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="video" playsinline muted></video>
+  <canvas id="c3"></canvas>
+  <canvas id="c2"></canvas>
+</div>
+<div id="msg">Kamera yoqilmoqda...</div>
+<button id="retry">Qayta urinish</button>
+
+<script type="module">
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+import {HandLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const $=s=>document.querySelector(s);
+const video=$('#video'),c2=$('#c2'),ctx=c2.getContext('2d'),c3=$('#c3'),stage=$('#stage'),msg=$('#msg');
+let mode='2d',shape={'2d':'circle','3d':'cube'},color='#ffb454';
+const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz',cube:'Kub',sphere:'Shar',cone:'Konus',torus:'Halqa'};
+const list={'2d':['circle','square','triangle','star'],'3d':['cube','sphere','cone','torus']};
+const colors=['#ffb454','#ff6b6b','#6ee7b7','#7cc4ff','#c792ff','#ffffff'];
+const shapes2=[],strokes=[],history=[];
+let vw=640,vh=480,curStroke=null,lastDot=null,W=1,H=1,hands=[],lm=null,lastT=-1,cool=0,uiCool=0,btns=[],zoneTop=0,zoneBot=0;
+
+/* three.js */
+const renderer=new THREE.WebGLRenderer({canvas:c3,alpha:true,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();
+const cam=new THREE.OrthographicCamera(0,1,0,-1,-2000,2000);
+scene.add(new THREE.AmbientLight(0xffffff,.9));
+const dl=new THREE.DirectionalLight(0xffffff,1.6);dl.position.set(200,300,600);scene.add(dl);
+const group=new THREE.Group();scene.add(group);
+const geos={cube:()=>new THREE.BoxGeometry(1,1,1),sphere:()=>new THREE.SphereGeometry(.5,32,24),cone:()=>new THREE.ConeGeometry(.5,1,32),torus:()=>new THREE.TorusGeometry(.35,.13,16,48)};
+const mk=(t,col,ghost)=>new THREE.Mesh(geos[t](),ghost?new THREE.MeshBasicMaterial({color:col,wireframe:true}):new THREE.MeshStandardMaterial({color:col,roughness:.4,metalness:.1}));
+let ghost=null;
+function setGhost(){if(ghost){scene.remove(ghost);ghost.geometry.dispose();ghost.material.dispose()}ghost=mk(shape['3d'],color,true);ghost.visible=false;scene.add(ghost)}
+
+/* kamera ichidagi tugmalar */
+function layout(){
+  btns=[];const n=8,g=6,bw=(W-g*(n+1))/n,bh=Math.max(36,H*.085);
+  const top=[{k:'mode',v:'2d',t:'2D'},{k:'mode',v:'3d',t:'3D'}];
+  list[mode].forEach(s=>top.push({k:'shape',v:s,t:names[s]}));
+  top.push({k:'undo',t:'Ortga'},{k:'clear',t:'Tozalash'});
+  top.forEach((b,i)=>btns.push({...b,x:g+i*(bw+g),y:g,w:bw,h:bh}));
+  const cw=Math.min(bh*1.1,W/8),total=colors.length*cw+(colors.length-1)*g,x0=(W-total)/2;
+  colors.forEach((c,i)=>btns.push({k:'color',v:c,x:x0+i*(cw+g),y:H-bh-g,w:cw,h:bh}));
+  zoneTop=bh+2*g;zoneBot=H-bh-2*g;
+}
+function act(b){
+  if(b.k==='mode'){mode=b.v;layout();if(mode==='3d')setGhost()}
+  else if(b.k==='shape'){shape[mode]=b.v;if(mode==='3d')setGhost()}
+  else if(b.k==='color'){color=b.v;if(mode==='3d')setGhost()}
+  else if(b.k==='undo'){const h=history.pop();if(!h)return;if(h.k==='2d')shapes2.splice(shapes2.indexOf(h.o),1);else if(h.k==='stroke')strokes.splice(strokes.indexOf(h.o),1);else{group.remove(h.o);h.o.geometry.dispose();h.o.material.dispose()}}
+  else if(b.k==='clear'){shapes2.length=strokes.length=history.length=0;[...group.children].forEach(o=>{group.remove(o);o.geometry.dispose();o.material.dispose()})}
+}
+const isOn=b=>(b.k==='mode'&&b.v===mode)||(b.k==='shape'&&b.v===shape[mode])||(b.k==='color'&&b.v===color);
+function drawBtns(hover){
+  for(const b of btns){
+    const on=isOn(b),hv=b===hover;
+    ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,8);
+    ctx.fillStyle=b.k==='color'?b.v:(hv?'rgba(255,180,84,.55)':'rgba(14,23,38,.78)');ctx.fill();
+    ctx.lineWidth=on||hv?3:1.5;ctx.strokeStyle=on||hv?'#ffb454':'rgba(232,238,247,.35)';ctx.stroke();
+    if(b.t){ctx.fillStyle='#e8eef7';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.font=`600 ${Math.min(b.h*.38,b.w/(b.t.length*.62),15)}px "Trebuchet MS",sans-serif`;ctx.fillText(b.t,b.x+b.w/2,b.y+b.h/2)}
+  }
+}
+
+function resize(){W=stage.clientWidth;H=stage.clientHeight;c2.width=W;c2.height=H;renderer.setSize(W,H,false);cam.right=W;cam.bottom=-H;cam.updateProjectionMatrix();layout()}
+addEventListener('resize',resize);
+
+/* qo'l yordamchilari */
+const map=(nx,ny)=>{const k=Math.max(W/vw,H/vh);return{x:(W-vw*k)/2+(1-nx)*vw*k,y:(H-vh*k)/2+ny*vh*k}};
+const pt=l=>map((l[4].x+l[8].x)/2,(l[4].y+l[8].y)/2);
+const pinched=l=>Math.hypot(l[4].x-l[8].x,l[4].y-l[8].y)<Math.hypot(l[0].x-l[9].x,l[0].y-l[9].y)*.35;
+
+function path(t,x,y,s,r){
+  const h=s/2;ctx.beginPath();
+  if(t==='circle'){ctx.arc(x,y,h,0,7);return}
+  const P=(px,py)=>[x+px*Math.cos(r)-py*Math.sin(r),y+px*Math.sin(r)+py*Math.cos(r)],pts=[];
+  if(t==='square')pts.push(P(-h,-h),P(h,-h),P(h,h),P(-h,h));
+  else if(t==='triangle')pts.push(P(0,-h),P(h,h*.8),P(-h,h*.8));
+  else for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,q=i%2?h*.45:h;pts.push(P(Math.cos(a)*q,Math.sin(a)*q))}
+  pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();
+}
+
+function commit(p){
+  if(mode==='2d'){const o={t:shape['2d'],c:color,...p};shapes2.push(o);history.push({k:'2d',o})}
+  else{const m=mk(shape['3d'],color,false);m.position.set(p.x,-p.y,0);m.scale.setScalar(p.s);m.rotation.z=-p.r;group.add(m);history.push({k:'3d',o:m})}
+}
+
+function loop(){
+  requestAnimationFrame(loop);
+  if(!lm||video.readyState<2)return;
+  if(video.currentTime!==lastT){lastT=video.currentTime;hands=lm.detectForVideo(video,performance.now()).landmarks||[]}
+  const now=performance.now();let prev=null,hover=null;
+  const pts=hands.map(pt);
+
+  /* tugmalar: chimchilab bosiladi */
+  pts.forEach((p,i)=>{
+    const b=btns.find(b=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h);
+    if(b){hover=b;if(pinched(hands[i])&&now>uiCool){act(b);uiCool=now+700}}
+  });
+  const inUI=pts.some(p=>p.y<zoneTop||p.y>zoneBot);
+
+  if(inUI){curStroke=null;lastDot=null}
+  else if(hands.length>=2){
+    let [a,b]=[pts[0],pts[1]];if(a.x>b.x)[a,b]=[b,a];
+    const s=Math.hypot(b.x-a.x,b.y-a.y);
+    prev={x:(a.x+b.x)/2,y:(a.y+b.y)/2,s,r:Math.atan2(b.y-a.y,b.x-a.x)};
+    curStroke=null;lastDot=null;
+    if(s>40&&pinched(hands[0])&&pinched(hands[1])&&now>cool){commit(prev);cool=now+900}
+  }else if(hands.length===1&&pinched(hands[0])){
+    const p=pts[0];
+    if(mode==='2d'){
+      if(!curStroke){curStroke={c:color,p:[]};strokes.push(curStroke);history.push({k:'stroke',o:curStroke})}
+      const l=curStroke.p[curStroke.p.length-1];if(!l||Math.hypot(p.x-l.x,p.y-l.y)>4)curStroke.p.push(p);
+    }else if(!lastDot||Math.hypot(p.x-lastDot.x,p.y-lastDot.y)>16){
+      const m=mk('sphere',color,false);m.position.set(p.x,-p.y,0);m.scale.setScalar(16);group.add(m);history.push({k:'3d',o:m});lastDot=p;
+    }
+  }else{curStroke=null;lastDot=null}
+
+  /* 2D qatlam */
+  ctx.clearRect(0,0,W,H);ctx.lineJoin=ctx.lineCap='round';
+  for(const o of shapes2){path(o.t,o.x,o.y,o.s,o.r);ctx.globalAlpha=.35;ctx.fillStyle=o.c;ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=o.c;ctx.lineWidth=3;ctx.stroke()}
+  for(const s of strokes){ctx.strokeStyle=s.c;ctx.lineWidth=5;ctx.beginPath();s.p.forEach((q,i)=>i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y));ctx.stroke()}
+  if(prev&&mode==='2d'){path(shape['2d'],prev.x,prev.y,prev.s,prev.r);ctx.setLineDash([8,6]);ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([])}
+  drawBtns(hover);
+  for(const h of hands){h.forEach((q,i)=>{const key=i===4||i===8;ctx.beginPath();const m=map(q.x,q.y);ctx.arc(m.x,m.y,key?5:2.5,0,7);ctx.fillStyle=key?'#ffb454':'rgba(232,238,247,.8)';ctx.fill()})}
+
+  /* 3D qatlam */
+  group.children.forEach(m=>{m.rotation.y+=.01});
+  ghost.visible=mode==='3d'&&!!prev;
+  if(ghost.visible){ghost.position.set(prev.x,-prev.y,0);ghost.scale.setScalar(prev.s);ghost.rotation.z=-prev.r;ghost.rotation.y=now/1500}
+  renderer.render(scene,cam);
+}
+
+/* sahifa ochilishi bilan avtomatik ishga tushadi */
+let started=false;
+async function start(){
+  $('#retry').style.display='none';msg.className='';msg.textContent='Kamerani yoqish uchun ruxsat bering: brauzer so\'raganda "Ruxsat berish"ni bosing.';
+  try{
+    if(!video.srcObject)video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+    await video.play();
+    vw=video.videoWidth;vh=video.videoHeight;
+    msg.textContent='Qo\'l modeli yuklanmoqda...';
+    const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2});
+    resize();setGhost();
+    msg.className='hint';setTimeout(()=>msg.classList.add('gone'),9000);
+    msg.textContent='Tugmani tanlash: ko\'rsatkich va bosh barmoqni birlashtiring (chimchilang). Ikki qo\'l orasida shakl paydo bo\'ladi, ikkalasi bilan chimchilasangiz qo\'yiladi.';
+    if(!started){started=true;loop()}
+  }catch(e){
+    msg.textContent='Ishga tushmadi: '+(e&&e.message?e.message:e)+'. Sahifani https:// yoki localhost orqali oching va kameraga ruxsat bering.';
+    $('#retry').style.display='block';
+  }
+}
+$('#retry').onclick=start;
+resize();setGhost();start();
+</script>
+</body>
+</html>
