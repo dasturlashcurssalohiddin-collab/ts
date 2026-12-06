@@ -3,20 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Qo'l bilan shakl yasash</title>
+<title>Qo'l bilan 3D model yasash</title>
 <style>
-:root{--bg:#0e1726;--panel:#16233a;--line:#2a3b58;--fg:#e8eef7;--mut:#8fa3c2;--acc:#ffb454}
+:root{--bg:#0e1726;--line:#2a3b58;--fg:#e8eef7;--mut:#8fa3c2;--acc:#ffb454}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:#000;color:var(--fg);font:15px/1.45 "Trebuchet MS",system-ui,sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0;background:#000;overflow:hidden}
 #stage>*{position:absolute;inset:0;width:100%;height:100%;display:block}
 #video{transform:scaleX(-1);object-fit:cover;opacity:.9}
-#msg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(90%,560px);text-align:center;background:rgba(14,23,38,.88);border:1px solid var(--line);border-radius:10px;padding:14px 18px;transition:opacity .6s}
-#msg.hint{top:calc(max(36px,8.5vh) + 28px);transform:translateX(-50%);font-size:14px;color:var(--mut)}
-#msg.gone{opacity:0;pointer-events:none}
+#c2{touch-action:none}
+#msg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(90%,560px);text-align:center;background:rgba(14,23,38,.88);border:1px solid var(--line);border-radius:10px;padding:14px 18px;transition:opacity .6s;pointer-events:none}
+#msg.hint{top:auto;bottom:calc(max(36px,8.5vh) + 24px);transform:translateX(-50%);font-size:14px;color:var(--mut)}
+#msg.gone{opacity:0}
 #retry{display:none;position:fixed;left:50%;top:calc(50% + 70px);transform:translateX(-50%);background:var(--acc);color:#1a1205;border:0;border-radius:8px;padding:10px 20px;font:inherit;font-weight:700;cursor:pointer}
 </style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
 <body>
 <div id="stage">
@@ -28,32 +30,38 @@ body{margin:0;background:#000;color:var(--fg);font:15px/1.45 "Trebuchet MS",syst
 <button id="retry">Qayta urinish</button>
 
 <script type="module">
-import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+import * as THREE from "three";
+import {STLExporter} from "three/addons/exporters/STLExporter.js";
 import {HandLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
 const $=s=>document.querySelector(s);
 const video=$('#video'),c2=$('#c2'),ctx=c2.getContext('2d'),c3=$('#c3'),stage=$('#stage'),msg=$('#msg');
-let mode='2d',shape={'2d':'circle','3d':'cube'},color='#ffb454';
+let mode='3d',shape={'2d':'circle','3d':'cube'},color='#ffb454';
 const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz',cube:'Kub',sphere:'Shar',cone:'Konus',torus:'Halqa',pentagon:'Beshburchak',hexagon:'Oltiburchak',cylinder:'Silindr',pyramid:'Piramida'};
 const list={'2d':['circle','square','triangle','star','pentagon','hexagon'],'3d':['cube','cylinder','sphere','cone','pyramid','torus']};
 const colors=['#ffb454','#ff6b6b','#6ee7b7','#7cc4ff','#c792ff','#ffffff'];
 const tags={grab:'Ushlash',open:'Katta/kichik',rot:'Burish',point:'Bosish'};
-const objs=[],DWELL=650;
+const objs=[],DWELL=650,GRID=40,ZSTEP=40;
 let dwell={b:null,t:0,done:false},grab=null,rot=null,armed=true,spawnCool=0,hkeys=[],needRel=false,lastF=0,bucket={x:0,y:0,w:1,h:1},panel={x:0,y:0,w:1,h:1,title:{x:0,y:0,w:1,h:1}},thumbs={};
-let vw=640,vh=480,W=1,H=1,hands=[],lm=null,lastT=-1,btns=[],started=false;
+let vw=640,vh=480,W=1,H=1,hands=[],lm=null,lastT=-1,btns=[],started=false,snap=false,sel=null,md=null,tm=0;
+
+/* yangi: qisqa xabar */
+function say(t){msg.className='hint';msg.textContent=t;clearTimeout(tm);tm=setTimeout(()=>msg.classList.add('gone'),3200)}
+/* yangi: to'rga yopishtirish */
+const sn=v=>snap?Math.round(v/GRID)*GRID:v;
+const snR=a=>snap?Math.round(a/(Math.PI/12))*(Math.PI/12):a;
 
 /* three.js */
 const renderer=new THREE.WebGLRenderer({canvas:c3,alpha:true,antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 const scene=new THREE.Scene();
-const cam=new THREE.OrthographicCamera(0,1,0,-1,-2000,2000);
+const cam=new THREE.OrthographicCamera(0,1,0,-1,-3000,3000);
 scene.add(new THREE.AmbientLight(0xffffff,.9));
 const dl=new THREE.DirectionalLight(0xffffff,1.6);dl.position.set(200,300,600);scene.add(dl);
 const geos={cube:()=>new THREE.BoxGeometry(1,1,1),cylinder:()=>new THREE.CylinderGeometry(.5,.5,1,32),pyramid:()=>new THREE.ConeGeometry(.62,1,4),sphere:()=>new THREE.SphereGeometry(.5,32,24),cone:()=>new THREE.ConeGeometry(.5,1,32),torus:()=>new THREE.TorusGeometry(.35,.13,16,48)};
 const mk=(t,c)=>new THREE.Mesh(geos[t](),new THREE.MeshStandardMaterial({color:c,roughness:.4,metalness:.1}));
 const drop=o=>{if(o.mesh){scene.remove(o.mesh);o.mesh.geometry.dispose();o.mesh.material.dispose()}};
 
-/* 3D shakllar uchun menyu rasmlari */
 function makeThumbs(){
   try{
     const cv=document.createElement('canvas');cv.width=cv.height=160;
@@ -71,11 +79,10 @@ function makeThumbs(){
   }catch(e){}
 }
 
-/* kamera ichidagi tugmalar */
+/* tugmalar: tepada ikki qator, o'ngda shakllar menyusi */
 function layout(){
-  btns=[];const g=6,bh=Math.max(36,H*.085),bs=Math.min(bh*1.8,W*.2);
+  btns=[];const g=6,bh=Math.max(34,H*.075),bs=Math.min(bh*1.8,W*.2);
   bucket={x:g,y:H/2-bs/2,w:bs,h:bs};
-  /* o'ng tomonda Tinkercad uslubidagi shakllar menyusi */
   const pw=Math.min(Math.max(W*.22,200),270),pad=10,cell=(pw-2*pad-2*g)/3,px=W-pw-g,py=g,th=34,tabH=34,tw2=(pw-2*pad-g)/2;
   panel={x:px,y:py,w:pw,title:{x:px+pad,y:py+pad,w:pw-2*pad,h:th}};
   let y=py+pad+th+8;
@@ -83,30 +90,62 @@ function layout(){
   y+=tabH+10;
   list[mode].forEach((sh,i)=>btns.push({k:'shape',v:sh,t:names[sh],x:px+pad+(i%3)*(cell+g),y:y+Math.floor(i/3)*(cell+g),w:cell,h:cell}));
   panel.h=y-py+Math.ceil(list[mode].length/3)*(cell+g)-g+pad;
-  /* tepada chapda: qo'shish, ortga, tozalash */
-  const tw=Math.max(70,Math.min(150,(px-4*g)/3-g));
-  [{k:'add',t:"Qo'shish"},{k:'undo',t:'Ortga'},{k:'clear',t:'Tozalash'}].forEach((bt,i)=>btns.push({...bt,x:g+i*(tw+g),y:g,w:tw,h:bh}));
+  const tw=Math.max(58,Math.min(120,(px-6*g)/4));
+  [[{k:'add',t:"Qo'shish"},{k:'undo',t:'Ortga'},{k:'dup',t:'Nusxa'},{k:'clear',t:'Tozalash'}],
+   [{k:'snap',t:snap?"To'r: ON":"To'r: OFF"},{k:'zup',t:'Oldinga'},{k:'zdn',t:'Orqaga'},{k:'stl',t:'STL saqlash'}]]
+  .forEach((row,r)=>row.forEach((bt,i)=>btns.push({...bt,x:g+i*(tw+g),y:g+r*(bh+g),w:tw,h:bh})));
   const cw=Math.min(bh*1.1,W/8),total=colors.length*cw+(colors.length-1)*g,x0=(W-total)/2;
   colors.forEach((c,i)=>btns.push({k:'color',v:c,x:x0+i*(cw+g),y:H-bh-g,w:cw,h:bh}));
 }
-function addObj(x,y){const o={d:mode,t:shape[mode],c:color,x,y,s:Math.min(W,H)*.22,rx:.5,ry:.7};if(mode==='3d'){o.mesh=mk(o.t,o.c);scene.add(o.mesh)}objs.push(o)}
+function addObj(x,y){
+  const o={d:mode,t:shape[mode],c:color,x:sn(x),y:sn(y),z:0,s:sn(Math.min(W,H)*.22)||GRID,rx:.5,ry:.7};
+  if(mode==='3d'){o.mesh=mk(o.t,o.c);scene.add(o.mesh)}
+  objs.push(o);sel=o;return o;
+}
+function dupObj(){
+  if(!sel)return say("Avval shaklni tanlang (unga tegining)");
+  const o={...sel,x:sel.x+GRID,y:sel.y+GRID,fall:false,vy:0};
+  if(o.d==='3d'){o.mesh=mk(o.t,o.c);scene.add(o.mesh)}
+  objs.push(o);sel=o;
+}
+function exportSTL(){
+  const ms=objs.filter(o=>o.d==='3d');
+  if(!ms.length)return say("STL uchun avval 3D shakl qo'shing");
+  const g=new THREE.Group();
+  ms.forEach(o=>{const m=new THREE.Mesh(o.mesh.geometry,o.mesh.material);m.position.copy(o.mesh.position);m.scale.copy(o.mesh.scale);m.rotation.copy(o.mesh.rotation);g.add(m)});
+  g.updateMatrixWorld(true);
+  const b=new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3()),sz=b.getSize(new THREE.Vector3()),k=60/Math.max(sz.x,sz.y,sz.z,1);
+  g.children.forEach(m=>{m.position.set((m.position.x-c.x)*k,(m.position.y-b.min.y)*k,(m.position.z-c.z)*k);m.scale.multiplyScalar(k)});
+  g.updateMatrixWorld(true);
+  const dv=new STLExporter().parse(g,{binary:true});
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dv],{type:'model/stl'}));a.download='model.stl';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  say("model.stl saqlandi (eng katta o'lcham 60 mm) \u2014 3D printer yoki Tinkercadga yuklang");
+}
 function act(b){
   if(b.k==='mode'){mode=b.v;layout()}
   else if(b.k==='shape')shape[mode]=b.v;
-  else if(b.k==='color')color=b.v;
+  else if(b.k==='color'){color=b.v;if(sel){sel.c=b.v;if(sel.mesh)sel.mesh.material.color.set(b.v)}}
   else if(b.k==='add'){const n=objs.length;addObj(W/2+((n%5)-2)*28,H/2+((n%3)-1)*28)}
-  else if(b.k==='undo'){const o=objs.pop();if(o){drop(o);if(grab&&grab.o===o)grab=null;if(rot&&rot.o===o)rot=null}}
-  else if(b.k==='clear'){objs.forEach(drop);objs.length=0;grab=rot=null}
+  else if(b.k==='undo'){const o=objs.pop();if(o){drop(o);if(sel===o)sel=null;if(grab&&grab.o===o)grab=null;if(rot&&rot.o===o)rot=null}}
+  else if(b.k==='clear'){objs.forEach(drop);objs.length=0;grab=rot=sel=null}
+  else if(b.k==='dup')dupObj();
+  else if(b.k==='snap'){snap=!snap;layout();say(snap?"To'rga yopishish yoqildi: joy, o'lcham va burchak qadamlar bilan o'zgaradi":"To'rga yopishish o'chirildi")}
+  else if(b.k==='zup'||b.k==='zdn'){if(!sel)return say("Avval shaklni tanlang");sel.z+=(b.k==='zup'?1:-1)*ZSTEP}
+  else if(b.k==='stl')exportSTL();
 }
-const isOn=b=>(b.k==='mode'&&b.v===mode)||(b.k==='shape'&&b.v===shape[mode])||(b.k==='color'&&b.v===color);
+const isOn=b=>(b.k==='mode'&&b.v===mode)||(b.k==='shape'&&b.v===shape[mode])||(b.k==='color'&&b.v===color)||(b.k==='snap'&&snap);
 function drawPanel(){
   const p=panel,t=p.title;
   ctx.beginPath();ctx.roundRect(p.x,p.y,p.w,p.h,14);ctx.fillStyle='rgba(255,255,255,.94)';ctx.fill();ctx.strokeStyle='#d5dbe4';ctx.lineWidth=1.5;ctx.stroke();
   ctx.beginPath();ctx.roundRect(t.x,t.y,t.w,t.h,8);ctx.fillStyle='#f7f9fc';ctx.fill();ctx.stroke();
   ctx.fillStyle='#1f2a3a';ctx.font='600 15px "Trebuchet MS",sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText('Asosiy shakllar',t.x+12,t.y+t.h/2);
-  const ax=t.x+t.w-16,ay=t.y+t.h/2;
-  ctx.beginPath();ctx.moveTo(ax-5,ay-3);ctx.lineTo(ax+5,ay-3);ctx.lineTo(ax,ay-9);ctx.fill();
-  ctx.beginPath();ctx.moveTo(ax-5,ay+3);ctx.lineTo(ax+5,ay+3);ctx.lineTo(ax,ay+9);ctx.fill();
+}
+function drawGrid(){
+  ctx.save();ctx.strokeStyle='rgba(124,196,255,.22)';ctx.lineWidth=1;ctx.beginPath();
+  for(let x=0;x<=W;x+=GRID){ctx.moveTo(x,0);ctx.lineTo(x,H)}
+  for(let y=0;y<=H;y+=GRID){ctx.moveTo(0,y);ctx.lineTo(W,y)}
+  ctx.stroke();ctx.restore();
 }
 function drawBtns(hover,prog){
   drawPanel();
@@ -150,7 +189,7 @@ function drawBucket(on){
 function resize(){W=stage.clientWidth;H=stage.clientHeight;c2.width=W;c2.height=H;renderer.setSize(W,H,false);cam.right=W;cam.bottom=-H;cam.updateProjectionMatrix();layout()}
 addEventListener('resize',resize);
 
-/* qaltirashni yo'qotish: One Euro filtri (qo'l tinch tursa nuqtalar qotadi, tez harakatda kechikmaydi) */
+/* One Euro filtri */
 class OE{
   constructor(mc=1,beta=12,dc=1){this.mc=mc;this.b=beta;this.dc=dc;this.x=null;this.dx=0;this.t=0}
   a(f,dt){const r=2*Math.PI*f*dt;return r/(r+1)}
@@ -190,7 +229,8 @@ function pose(l){
   if(i&&m&&ext(l,16,14)&&ext(l,20,18))return{k:'open',sp,p:map(c.x,c.y)};
   return{k:'none',p:map(c.x,c.y)};
 }
-const hit=(p,d)=>{let b=null,bd=1e9;for(const o of objs){if(d&&o.d!==d)continue;const q=Math.hypot(o.x-p.x,o.y-p.y);if(q<o.s*.6+24&&q<bd){b=o;bd=q}}return b};
+/* ustma-ust shakllarda eng old (z katta) shakl tanlanadi */
+const hit=(p,d)=>{let b=null,bd=1e9;for(const o of objs){if(d&&o.d!==d)continue;const q=Math.hypot(o.x-p.x,o.y-p.y)-o.z*.01;if(Math.hypot(o.x-p.x,o.y-p.y)<o.s*.6+24&&q<bd){b=o;bd=q}}return b};
 
 function path(t,x,y,s){
   const h=s/2;ctx.beginPath();
@@ -205,7 +245,35 @@ function path(t,x,y,s){
 
 const cl=v=>Math.max(40,Math.min(Math.min(W,H)*.95,v));
 const inB=(o,e=0)=>o.x>bucket.x-e&&o.x<bucket.x+bucket.w+e&&o.y>bucket.y-e&&o.y<bucket.y+bucket.h+e;
-const kill=o=>{objs.splice(objs.indexOf(o),1);drop(o);if(rot&&rot.o===o)rot=null;if(grab&&grab.o===o)grab=null};
+const kill=o=>{objs.splice(objs.indexOf(o),1);drop(o);if(sel===o)sel=null;if(rot&&rot.o===o)rot=null;if(grab&&grab.o===o)grab=null};
+
+/* yangi: sichqoncha / sensor bilan boshqarish (qo'lsiz ham ishlaydi) */
+const inBtn=(p,b)=>p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h;
+const pt=e=>{const r=c2.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+c2.addEventListener('contextmenu',e=>e.preventDefault());
+c2.addEventListener('pointerdown',e=>{
+  const p=pt(e),b=btns.find(q=>inBtn(p,q));
+  if(b){act(b);return}
+  const o=hit(p);
+  if(o){sel=o;o.fall=false;o.vy=0;md={o,dx:o.x-p.x,dy:o.y-p.y,rot:o.d==='3d'&&(e.shiftKey||e.button===2),lx:p.x,ly:p.y};c2.setPointerCapture(e.pointerId)}
+  else if(e.detail===2)addObj(p.x,p.y);
+  else sel=null;
+});
+c2.addEventListener('pointermove',e=>{
+  if(!md)return;const p=pt(e),o=md.o;
+  if(md.rot){o.ry+=(p.x-md.lx)*.012;o.rx+=(p.y-md.ly)*.012;md.lx=p.x;md.ly=p.y}
+  else{o.x=sn(p.x+md.dx);o.y=sn(p.y+md.dy)}
+});
+c2.addEventListener('pointerup',()=>{if(md&&inB(md.o))kill(md.o);md=null});
+c2.addEventListener('wheel',e=>{if(!sel)return;e.preventDefault();sel.s=cl(sn(sel.s*(e.deltaY<0?1.08:.93)));if(snap&&sel.s===sn(sel.s*0))sel.s=GRID},{passive:false});
+addEventListener('keydown',e=>{
+  if(e.key==='Delete'||e.key==='Backspace'){if(sel)kill(sel)}
+  else if((e.ctrlKey||e.metaKey)&&e.key==='z')act({k:'undo'});
+  else if(e.key==='d'||e.key==='D')dupObj();
+  else if(e.key==='g'||e.key==='G')act({k:'snap'});
+  else if(e.key==='PageUp'||e.key==='w')act({k:'zup'});
+  else if(e.key==='PageDown'||e.key==='s')act({k:'zdn'});
+});
 
 function loop(){
   requestAnimationFrame(loop);
@@ -214,31 +282,28 @@ function loop(){
   const now=performance.now(),kk=Math.max(W/vw,H/vh),ps=hands.map((h,i)=>({...pose(h),key:hkeys[i],hs:D(h[0],h[9])*kk}));
   const G=ps.filter(q=>q.k==='grab'),R=ps.find(q=>q.k==='rot'),P=ps.find(q=>q.k==='point');
 
-  /* tugmalar: ko'rsatkich barmoqni tugma ustida ushlab turing */
-  let hover=P?btns.find(b=>P.p.x>=b.x&&P.p.x<=b.x+b.w&&P.p.y>=b.y&&P.p.y<=b.y+b.h)||null:null,prog=0;
+  let hover=P?btns.find(b=>inBtn(P.p,b))||null:null,prog=0;
   if(hover!==dwell.b)dwell={b:hover,t:now,done:false};
   if(hover&&!dwell.done){prog=Math.min(1,(now-dwell.t)/DWELL);if(prog>=1){act(hover);dwell.done=true;prog=0}}
 
-  /* ikki qo'l yaqinlashsa: tanlangan shakl hosil bo'ladi */
   if(hands.length>1&&!G.length&&!grab&&!R){
     const a=hands[0],b=hands[1],gap=D(a[9],b[9]),hs=(D(a[0],a[9])+D(b[0],b[9]))/2;
     if(gap<hs*1.3){if(armed&&now>spawnCool){const pa=map(a[9].x,a[9].y),pb=map(b[9].x,b[9].y);addObj((pa.x+pb.x)/2,(pa.y+pb.y)/2);armed=false;spawnCool=now+800}}
     else if(gap>hs*2.2)armed=true;
   }else if(hands.length<2)armed=true;
 
-  /* ushlash: besh barmoq to'planadi. Bir qo'ldan ikkinchisiga olish mumkin; qo'l kameraga tez yaqinlashsa yoki uzoqlashsa shakl tushadi */
   if(!G.length)needRel=false;
   const O=ps.filter(q=>q.k==='open'),Hd=G.length?G:(grab?O:[]);
   if(Hd.length){
     const two=Hd.length>1,p=two?{x:(Hd[0].p.x+Hd[1].p.x)/2,y:(Hd[0].p.y+Hd[1].p.y)/2}:Hd[0].p;
     const d=two?Math.hypot(Hd[0].p.x-Hd[1].p.x,Hd[0].p.y-Hd[1].p.y):0,sp=Math.max(.2,Hd[0].sp),hs=Hd[0].hs;
-    if(!grab&&!needRel){const o=hit(p)||(two&&(hit(Hd[0].p)||hit(Hd[1].p)));if(o){o.fall=false;o.vy=0;grab={o,t:now,sig:null,hh:[]}}}
+    if(!grab&&!needRel){const o=hit(p)||(two&&(hit(Hd[0].p)||hit(Hd[1].p)));if(o){o.fall=false;o.vy=0;sel=o;grab={o,t:now,sig:null,hh:[]}}}
     if(grab){
       const sig=Hd.map(q=>q.key).sort().join();
       if(grab.sig!==sig){grab.sig=sig;grab.dx=grab.o.x-p.x;grab.dy=grab.o.y-p.y;grab.d0=d;grab.m0=sp;grab.s0=grab.o.s;grab.ok=two&&d>hs*2.2;grab.hh=[]}
-      grab.o.x=p.x+grab.dx;grab.o.y=p.y+grab.dy;
-      if(two){if(grab.ok&&grab.d0>20)grab.o.s=cl(grab.s0*d/grab.d0)}
-      else grab.o.s=cl(grab.s0*sp/grab.m0);
+      grab.o.x=sn(p.x+grab.dx);grab.o.y=sn(p.y+grab.dy);
+      if(two){if(grab.ok&&grab.d0>20)grab.o.s=cl(sn(grab.s0*d/grab.d0))}
+      else grab.o.s=cl(sn(grab.s0*sp/grab.m0));
       grab.t=now;
       grab.hh.push({t:now,hs});while(grab.hh.length&&now-grab.hh[0].t>300)grab.hh.shift();
       const r=hs/grab.hh[0].hs;
@@ -246,17 +311,14 @@ function loop(){
     }
   }else if(grab&&now-grab.t>400)grab=null;
 
-  /* chelak: shakl chelakka tushsa o'chadi */
   let near=false;
   if(grab&&inB(grab.o,70)){near=true;if(inB(grab.o)){kill(grab.o);near=false}}
 
-  /* ko'rsatkich + o'rta barmoq: 3D shaklni burish */
   if(R){
-    if(!rot){const o=hit(R.p,'3d');if(o)rot={o,x:R.p.x,y:R.p.y,t:now}}
+    if(!rot){const o=hit(R.p,'3d');if(o){sel=o;rot={o,x:R.p.x,y:R.p.y,t:now}}}
     if(rot){rot.o.ry+=(R.p.x-rot.x)*.012;rot.o.rx+=(R.p.y-rot.y)*.012;rot.x=R.p.x;rot.y=R.p.y;rot.t=now}
   }else if(rot&&now-rot.t>250)rot=null;
 
-  /* tushayotgan shakllar */
   const dt=Math.min(.05,(now-(lastF||now))/1000);lastF=now;
   for(const o of objs.slice()){
     if(!o.fall||(grab&&grab.o===o))continue;
@@ -266,14 +328,16 @@ function loop(){
     if(inB(o))kill(o);
   }
 
-  /* chizish */
   ctx.clearRect(0,0,W,H);
+  if(snap)drawGrid();
   for(const o of objs){
     if(o.d==='2d'){path(o.t,o.x,o.y,o.s);ctx.globalAlpha=.35;ctx.fillStyle=o.c;ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=o.c;ctx.lineWidth=3;ctx.stroke()}
-    else{o.mesh.position.set(o.x,-o.y,0);o.mesh.scale.setScalar(o.s);o.mesh.rotation.set(o.rx,o.ry,0)}
+    else{o.mesh.position.set(o.x,-o.y,o.z);o.mesh.scale.setScalar(o.s);o.mesh.rotation.set(snR(o.rx),snR(o.ry),0)}
   }
   for(const [st,col] of [[grab,'#ffb454'],[rot,'#7cc4ff']])if(st){ctx.beginPath();ctx.arc(st.o.x,st.o.y,st.o.s*.6+8,0,7);ctx.setLineDash([8,6]);ctx.strokeStyle=col;ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([])}
-  drawBucket(near);
+  if(sel){ctx.beginPath();ctx.roundRect(sel.x-sel.s*.55,sel.y-sel.s*.55,sel.s*1.1,sel.s*1.1,6);ctx.setLineDash([3,5]);ctx.strokeStyle='#6ee7b7';ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#6ee7b7';ctx.font='600 12px "Trebuchet MS",sans-serif';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText(`${names[sel.t]}  \u2022  o'lcham ${Math.round(sel.s)}  \u2022  chuqurlik ${Math.round(sel.z/ZSTEP)}`,sel.x,sel.y+sel.s*.55+6)}
+  drawBucket(near||(md&&inB(md.o,70)));
   drawBtns(hover,prog);
   hands.forEach((h,hi)=>{
     h.forEach((q,i)=>{const key=i===4||i===8,m=map(q.x,q.y);ctx.beginPath();ctx.arc(m.x,m.y,key?5:2.5,0,7);ctx.fillStyle=key?'#ffb454':'rgba(232,238,247,.8)';ctx.fill()});
@@ -282,7 +346,6 @@ function loop(){
   renderer.render(scene,cam);
 }
 
-/* sahifa ochilishi bilan avtomatik ishga tushadi */
 async function start(){
   $('#retry').style.display='none';msg.className='';msg.textContent='Kamerani yoqish uchun ruxsat bering: brauzer so\'raganda "Ruxsat berish"ni bosing.';
   try{
@@ -293,8 +356,8 @@ async function start(){
     const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
     lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2});
     resize();
-    msg.className='hint';setTimeout(()=>msg.classList.add('gone'),22000);
-    msg.textContent='Shakl: ikki qo\'lni bir-biriga yaqinlashtiring. Tanlash: ko\'rsatkich barmoqni cho\'zib, o\'ng tomondagi shakllar menyusi yoki tugma ustida ushlab turing. Siljitish: besh barmoqni bir joyga to\'plang, keyin barmoqlarni yoysangiz kattalashadi, yopsangiz kichrayadi. Chelakka tushirsangiz o\'chadi. Boshqa qo\'lga olish: ikkinchi qo\'l bilan ham ushlab, birinchisini oching. Qo\'lni kameraga tez yaqinlashtirsangiz yoki uzoqlashtirsangiz shakl tushadi. 3D burish: ko\'rsatkich va o\'rta barmoqni cho\'zib harakatlantiring.';
+    msg.className='hint';tm=setTimeout(()=>msg.classList.add('gone'),24000);
+    msg.textContent='Qo\'l: ikki qo\'lni yaqinlashtiring = shakl; besh barmoq to\'plash = ushlash/kattalashtirish; ko\'rsatkich + o\'rta barmoq = burish; ko\'rsatkichni tugmada ushlab turing = bosish. Sichqoncha: sudrash, g\'ildirak = o\'lcham, Shift+sudrash = burish, ikki marta bosish = qo\'shish. Klaviatura: D nusxa, G to\'r, W/S oldinga-orqaga, Delete. Tayyor bo\'lsa "STL saqlash".';
     if(!started){started=true;loop()}
   }catch(e){
     msg.textContent='Ishga tushmadi: '+(e&&e.message?e.message:e)+'. Sahifani https:// yoki localhost orqali oching va kameraga ruxsat bering.';
