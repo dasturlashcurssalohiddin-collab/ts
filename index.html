@@ -37,9 +37,9 @@ let mode='2d',shape={'2d':'circle','3d':'cube'},color='#ffb454';
 const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz',cube:'Kub',sphere:'Shar',cone:'Konus',torus:'Halqa'};
 const list={'2d':['circle','square','triangle','star'],'3d':['cube','sphere','cone','torus']};
 const colors=['#ffb454','#ff6b6b','#6ee7b7','#7cc4ff','#c792ff','#ffffff'];
-const tags={grab:'Ushlash',rot:'Burish',point:'Bosish'};
+const tags={grab:'Ushlash',open:'Katta/kichik',rot:'Burish',point:'Bosish'};
 const objs=[],DWELL=650;
-let dwell={b:null,t:0,done:false},grab=null,rot=null,armed=true,spawnCool=0;
+let dwell={b:null,t:0,done:false},grab=null,rot=null,armed=true,spawnCool=0,bucket={x:0,y:0,w:1,h:1};
 let vw=640,vh=480,W=1,H=1,hands=[],lm=null,lastT=-1,btns=[],started=false;
 
 /* three.js */
@@ -55,7 +55,7 @@ const drop=o=>{if(o.mesh){scene.remove(o.mesh);o.mesh.geometry.dispose();o.mesh.
 
 /* kamera ichidagi tugmalar */
 function layout(){
-  btns=[];const n=9,g=6,bw=(W-g*(n+1))/n,bh=Math.max(36,H*.085);
+  btns=[];const n=9,g=6,bw=(W-g*(n+1))/n,bh=Math.max(36,H*.085),bs=Math.min(bh*1.8,W*.2);bucket={x:W-bs-g,y:H/2-bs/2,w:bs,h:bs};
   const top=[{k:'mode',v:'2d',t:'2D'},{k:'mode',v:'3d',t:'3D'}];
   list[mode].forEach(s=>top.push({k:'shape',v:s,t:names[s]}));
   top.push({k:'add',t:'Qo\'shish'},{k:'undo',t:'Ortga'},{k:'clear',t:'Tozalash'});
@@ -86,6 +86,16 @@ function drawBtns(hover,prog){
       ctx.font=`600 ${Math.min(b.h*.38,b.w/(b.t.length*.62),15)}px "Trebuchet MS",sans-serif`;ctx.fillText(b.t,b.x+b.w/2,b.y+b.h/2)}
   }
 }
+function drawBucket(on){
+  const b=bucket,cx=b.x+b.w/2,t=b.y+b.h*.25,bt=b.y+b.h;
+  ctx.save();ctx.lineWidth=3;ctx.lineJoin=ctx.lineCap='round';
+  ctx.strokeStyle=on?'#ff6b6b':'rgba(232,238,247,.85)';ctx.fillStyle=on?'rgba(255,107,107,.4)':'rgba(14,23,38,.7)';
+  ctx.beginPath();ctx.moveTo(b.x+b.w*.18,t);ctx.lineTo(b.x+b.w*.82,t);ctx.lineTo(b.x+b.w*.74,bt);ctx.lineTo(b.x+b.w*.26,bt);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.moveTo(b.x+b.w*.1,t-6);ctx.lineTo(b.x+b.w*.9,t-6);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(cx-b.w*.14,t-6);ctx.lineTo(cx-b.w*.14,t-b.h*.12);ctx.lineTo(cx+b.w*.14,t-b.h*.12);ctx.lineTo(cx+b.w*.14,t-6);ctx.stroke();
+  for(const f of[.38,.5,.62]){ctx.beginPath();ctx.moveTo(b.x+b.w*f,t+b.h*.12);ctx.lineTo(b.x+b.w*f,bt-b.h*.1);ctx.stroke()}
+  ctx.restore();
+}
 function resize(){W=stage.clientWidth;H=stage.clientHeight;c2.width=W;c2.height=H;renderer.setSize(W,H,false);cam.right=W;cam.bottom=-H;cam.updateProjectionMatrix();layout()}
 addEventListener('resize',resize);
 
@@ -96,10 +106,12 @@ const ext=(l,t,p)=>D(l[0],l[t])>D(l[0],l[p])*1.15,cur=(l,t,p)=>D(l[0],l[t])<D(l[
 function pose(l){
   const hs=D(l[0],l[9]),tips=[4,8,12,16,20].map(i=>l[i]);
   const c={x:tips.reduce((a,t)=>a+t.x,0)/5,y:tips.reduce((a,t)=>a+t.y,0)/5};
-  if(Math.max(...tips.map(t=>D(t,c)))<hs*.6)return{k:'grab',p:map(c.x,c.y)};
+  const sp=tips.reduce((a,t)=>a+D(t,c),0)/5/hs;
+  if(Math.max(...tips.map(t=>D(t,c)))<hs*.6)return{k:'grab',sp,p:map(c.x,c.y)};
   const i=ext(l,8,6),m=ext(l,12,10),r=cur(l,16,14),k=cur(l,20,18);
   if(i&&m&&r&&k)return{k:'rot',p:map((l[8].x+l[12].x)/2,(l[8].y+l[12].y)/2)};
   if(i&&cur(l,12,10)&&r&&k)return{k:'point',p:map(l[8].x,l[8].y)};
+  if(i&&m&&ext(l,16,14)&&ext(l,20,18))return{k:'open',sp,p:map(c.x,c.y)};
   return{k:'none',p:map(c.x,c.y)};
 }
 const hit=(p,d)=>{let b=null,bd=1e9;for(const o of objs){if(d&&o.d!==d)continue;const q=Math.hypot(o.x-p.x,o.y-p.y);if(q<o.s*.6+24&&q<bd){b=o;bd=q}}return b};
@@ -133,18 +145,30 @@ function loop(){
     else if(gap>hs*2.2)armed=true;
   }else if(hands.length<2)armed=true;
 
-  /* besh barmoq to'plansa: ushlab siljitish; ikki qo'l bilan kattalashtirish */
-  if(G.length){
-    const two=G.length>1,p=two?{x:(G[0].p.x+G[1].p.x)/2,y:(G[0].p.y+G[1].p.y)/2}:G[0].p;
-    const d=two?Math.hypot(G[0].p.x-G[1].p.x,G[0].p.y-G[1].p.y):0;
-    if(!grab){const o=hit(p)||(two&&(hit(G[0].p)||hit(G[1].p)));if(o)grab={o,two:null,t:now}}
+  /* besh barmoq to'plansa: ushlash va siljitish; keyin barmoqlarni yoysangiz kattalashadi, yopsangiz kichrayadi */
+  const O=ps.filter(q=>q.k==='open'),Hd=G.length?G:(grab?O:[]);
+  if(Hd.length){
+    const two=Hd.length>1,p=two?{x:(Hd[0].p.x+Hd[1].p.x)/2,y:(Hd[0].p.y+Hd[1].p.y)/2}:Hd[0].p;
+    const d=two?Math.hypot(Hd[0].p.x-Hd[1].p.x,Hd[0].p.y-Hd[1].p.y):0,sp=Math.max(.2,Hd[0].sp);
+    if(!grab){const o=hit(p)||(two&&(hit(Hd[0].p)||hit(Hd[1].p)));if(o)grab={o,two:null,t:now}}
     if(grab){
-      if(grab.two!==two){grab.two=two;grab.dx=grab.o.x-p.x;grab.dy=grab.o.y-p.y;grab.d0=d;grab.s0=grab.o.s}
+      if(grab.two!==two){grab.two=two;grab.dx=grab.o.x-p.x;grab.dy=grab.o.y-p.y;grab.d0=d;grab.m0=sp;grab.s0=grab.o.s}
       grab.o.x=p.x+grab.dx;grab.o.y=p.y+grab.dy;
-      if(two&&grab.d0>20)grab.o.s=Math.max(40,Math.min(Math.min(W,H)*.95,grab.s0*d/grab.d0));
+      const lim=Math.min(W,H)*.95;
+      if(two&&grab.d0>20)grab.o.s=Math.max(40,Math.min(lim,grab.s0*d/grab.d0));
+      else if(!two)grab.o.s=Math.max(40,Math.min(lim,grab.s0*sp/grab.m0));
       grab.t=now;
     }
-  }else if(grab&&now-grab.t>250)grab=null;
+  }else if(grab&&now-grab.t>400)grab=null;
+
+  /* chelak: shakl chelakka tushsa o'chadi */
+  let near=false;
+  if(grab){const o=grab.o,e=70;
+    if(o.x>bucket.x-e&&o.x<bucket.x+bucket.w+e&&o.y>bucket.y-e&&o.y<bucket.y+bucket.h+e){
+      near=true;
+      if(o.x>bucket.x&&o.x<bucket.x+bucket.w&&o.y>bucket.y&&o.y<bucket.y+bucket.h){objs.splice(objs.indexOf(o),1);drop(o);if(rot&&rot.o===o)rot=null;grab=null;near=false}
+    }
+  }
 
   /* ko'rsatkich + o'rta barmoq: 3D shaklni burish */
   if(R){
@@ -159,10 +183,11 @@ function loop(){
     else{o.mesh.position.set(o.x,-o.y,0);o.mesh.scale.setScalar(o.s);o.mesh.rotation.set(o.rx,o.ry,0)}
   }
   for(const [st,col] of [[grab,'#ffb454'],[rot,'#7cc4ff']])if(st){ctx.beginPath();ctx.arc(st.o.x,st.o.y,st.o.s*.6+8,0,7);ctx.setLineDash([8,6]);ctx.strokeStyle=col;ctx.lineWidth=2;ctx.stroke();ctx.setLineDash([])}
+  drawBucket(near);
   drawBtns(hover,prog);
   hands.forEach((h,hi)=>{
     h.forEach((q,i)=>{const key=i===4||i===8,m=map(q.x,q.y);ctx.beginPath();ctx.arc(m.x,m.y,key?5:2.5,0,7);ctx.fillStyle=key?'#ffb454':'rgba(232,238,247,.8)';ctx.fill()});
-    const t=tags[ps[hi].k];if(t){ctx.fillStyle='#ffb454';ctx.font='600 13px "Trebuchet MS",sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(t,ps[hi].p.x,ps[hi].p.y-16)}
+    const t=(ps[hi].k!=='open'||grab)&&tags[ps[hi].k];if(t){ctx.fillStyle='#ffb454';ctx.font='600 13px "Trebuchet MS",sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(t,ps[hi].p.x,ps[hi].p.y-16)}
   });
   renderer.render(scene,cam);
 }
@@ -179,7 +204,7 @@ async function start(){
     lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2});
     resize();
     msg.className='hint';setTimeout(()=>msg.classList.add('gone'),16000);
-    msg.textContent='Shakl: ikki qo\'lni bir-biriga yaqinlashtiring. Tugma: ko\'rsatkich barmoqni cho\'zib tugma ustida ushlab turing. Siljitish: besh barmoqni bir joyga to\'plang (ikki qo\'l bilan kattalashtirish). 3D burish: ko\'rsatkich va o\'rta barmoqni cho\'zib harakatlantiring.';
+    msg.textContent='Shakl: ikki qo\'lni bir-biriga yaqinlashtiring. Tugma: ko\'rsatkich barmoqni cho\'zib tugma ustida ushlab turing. Siljitish: besh barmoqni bir joyga to\'plang, keyin barmoqlarni yoysangiz kattalashadi, yopsangiz kichrayadi. Chelakka tushirsangiz shakl o\'chadi. 3D burish: ko\'rsatkich va o\'rta barmoqni cho\'zib harakatlantiring.';
     if(!started){started=true;loop()}
   }catch(e){
     msg.textContent='Ishga tushmadi: '+(e&&e.message?e.message:e)+'. Sahifani https:// yoki localhost orqali oching va kameraga ruxsat bering.';
