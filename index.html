@@ -39,7 +39,7 @@ const list={'2d':['circle','square','triangle','star'],'3d':['cube','sphere','co
 const colors=['#ffb454','#ff6b6b','#6ee7b7','#7cc4ff','#c792ff','#ffffff'];
 const tags={grab:'Ushlash',rot:'Burish',point:'Bosish'};
 const objs=[],DWELL=650;
-let dwell={b:null,t:0,done:false},grab=null,rot=null;
+let dwell={b:null,t:0,done:false},grab=null,rot=null,armed=true,spawnCool=0;
 let vw=640,vh=480,W=1,H=1,hands=[],lm=null,lastT=-1,btns=[],started=false;
 
 /* three.js */
@@ -63,15 +63,12 @@ function layout(){
   const cw=Math.min(bh*1.1,W/8),total=colors.length*cw+(colors.length-1)*g,x0=(W-total)/2;
   colors.forEach((c,i)=>btns.push({k:'color',v:c,x:x0+i*(cw+g),y:H-bh-g,w:cw,h:bh}));
 }
+function addObj(x,y){const o={d:mode,t:shape[mode],c:color,x,y,s:Math.min(W,H)*.22,rx:.5,ry:.7};if(mode==='3d'){o.mesh=mk(o.t,o.c);scene.add(o.mesh)}objs.push(o)}
 function act(b){
   if(b.k==='mode'){mode=b.v;layout()}
   else if(b.k==='shape')shape[mode]=b.v;
   else if(b.k==='color')color=b.v;
-  else if(b.k==='add'){
-    const n=objs.length,o={d:mode,t:shape[mode],c:color,x:W/2+((n%5)-2)*28,y:H/2+((n%3)-1)*28,s:Math.min(W,H)*.22,rx:.5,ry:.7};
-    if(mode==='3d'){o.mesh=mk(o.t,o.c);scene.add(o.mesh)}
-    objs.push(o);
-  }
+  else if(b.k==='add'){const n=objs.length;addObj(W/2+((n%5)-2)*28,H/2+((n%3)-1)*28)}
   else if(b.k==='undo'){const o=objs.pop();if(o){drop(o);if(grab&&grab.o===o)grab=null;if(rot&&rot.o===o)rot=null}}
   else if(b.k==='clear'){objs.forEach(drop);objs.length=0;grab=rot=null}
 }
@@ -129,6 +126,13 @@ function loop(){
   if(hover!==dwell.b)dwell={b:hover,t:now,done:false};
   if(hover&&!dwell.done){prog=Math.min(1,(now-dwell.t)/DWELL);if(prog>=1){act(hover);dwell.done=true;prog=0}}
 
+  /* ikki qo'l yaqinlashsa: tanlangan shakl hosil bo'ladi */
+  if(hands.length>1&&!G.length&&!grab&&!R){
+    const a=hands[0],b=hands[1],gap=D(a[9],b[9]),hs=(D(a[0],a[9])+D(b[0],b[9]))/2;
+    if(gap<hs*1.3){if(armed&&now>spawnCool){const pa=map(a[9].x,a[9].y),pb=map(b[9].x,b[9].y);addObj((pa.x+pb.x)/2,(pa.y+pb.y)/2);armed=false;spawnCool=now+800}}
+    else if(gap>hs*2.2)armed=true;
+  }else if(hands.length<2)armed=true;
+
   /* besh barmoq to'plansa: ushlab siljitish; ikki qo'l bilan kattalashtirish */
   if(G.length){
     const two=G.length>1,p=two?{x:(G[0].p.x+G[1].p.x)/2,y:(G[0].p.y+G[1].p.y)/2}:G[0].p;
@@ -175,7 +179,7 @@ async function start(){
     lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2});
     resize();
     msg.className='hint';setTimeout(()=>msg.classList.add('gone'),16000);
-    msg.textContent='Tugma: ko\'rsatkich barmoqni cho\'zib tugma ustida ushlab turing. Siljitish: besh barmoqni bir joyga to\'plang (ikki qo\'l bilan kattalashtirish). 3D burish: ko\'rsatkich va o\'rta barmoqni cho\'zib harakatlantiring.';
+    msg.textContent='Shakl: ikki qo\'lni bir-biriga yaqinlashtiring. Tugma: ko\'rsatkich barmoqni cho\'zib tugma ustida ushlab turing. Siljitish: besh barmoqni bir joyga to\'plang (ikki qo\'l bilan kattalashtirish). 3D burish: ko\'rsatkich va o\'rta barmoqni cho\'zib harakatlantiring.';
     if(!started){started=true;loop()}
   }catch(e){
     msg.textContent='Ishga tushmadi: '+(e&&e.message?e.message:e)+'. Sahifani https:// yoki localhost orqali oching va kameraga ruxsat bering.';
