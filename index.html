@@ -34,12 +34,12 @@ import {HandLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@medi
 const $=s=>document.querySelector(s);
 const video=$('#video'),c2=$('#c2'),ctx=c2.getContext('2d'),c3=$('#c3'),stage=$('#stage'),msg=$('#msg');
 let mode='2d',shape={'2d':'circle','3d':'cube'},color='#ffb454';
-const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz',cube:'Kub',sphere:'Shar',cone:'Konus',torus:'Halqa'};
-const list={'2d':['circle','square','triangle','star'],'3d':['cube','sphere','cone','torus']};
+const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz',cube:'Kub',sphere:'Shar',cone:'Konus',torus:'Halqa',pentagon:'Beshburchak',hexagon:'Oltiburchak',cylinder:'Silindr',pyramid:'Piramida'};
+const list={'2d':['circle','square','triangle','star','pentagon','hexagon'],'3d':['cube','cylinder','sphere','cone','pyramid','torus']};
 const colors=['#ffb454','#ff6b6b','#6ee7b7','#7cc4ff','#c792ff','#ffffff'];
 const tags={grab:'Ushlash',open:'Katta/kichik',rot:'Burish',point:'Bosish'};
 const objs=[],DWELL=650;
-let dwell={b:null,t:0,done:false},grab=null,rot=null,armed=true,spawnCool=0,hkeys=[],needRel=false,lastF=0,bucket={x:0,y:0,w:1,h:1};
+let dwell={b:null,t:0,done:false},grab=null,rot=null,armed=true,spawnCool=0,hkeys=[],needRel=false,lastF=0,bucket={x:0,y:0,w:1,h:1},panel={x:0,y:0,w:1,h:1,title:{x:0,y:0,w:1,h:1}},thumbs={};
 let vw=640,vh=480,W=1,H=1,hands=[],lm=null,lastT=-1,btns=[],started=false;
 
 /* three.js */
@@ -49,17 +49,43 @@ const scene=new THREE.Scene();
 const cam=new THREE.OrthographicCamera(0,1,0,-1,-2000,2000);
 scene.add(new THREE.AmbientLight(0xffffff,.9));
 const dl=new THREE.DirectionalLight(0xffffff,1.6);dl.position.set(200,300,600);scene.add(dl);
-const geos={cube:()=>new THREE.BoxGeometry(1,1,1),sphere:()=>new THREE.SphereGeometry(.5,32,24),cone:()=>new THREE.ConeGeometry(.5,1,32),torus:()=>new THREE.TorusGeometry(.35,.13,16,48)};
+const geos={cube:()=>new THREE.BoxGeometry(1,1,1),cylinder:()=>new THREE.CylinderGeometry(.5,.5,1,32),pyramid:()=>new THREE.ConeGeometry(.62,1,4),sphere:()=>new THREE.SphereGeometry(.5,32,24),cone:()=>new THREE.ConeGeometry(.5,1,32),torus:()=>new THREE.TorusGeometry(.35,.13,16,48)};
 const mk=(t,c)=>new THREE.Mesh(geos[t](),new THREE.MeshStandardMaterial({color:c,roughness:.4,metalness:.1}));
 const drop=o=>{if(o.mesh){scene.remove(o.mesh);o.mesh.geometry.dispose();o.mesh.material.dispose()}};
 
+/* 3D shakllar uchun menyu rasmlari */
+function makeThumbs(){
+  try{
+    const cv=document.createElement('canvas');cv.width=cv.height=160;
+    const r=new THREE.WebGLRenderer({canvas:cv,alpha:true,antialias:true,preserveDrawingBuffer:true});r.setSize(160,160,false);
+    const sc=new THREE.Scene();sc.add(new THREE.AmbientLight(0xffffff,.9));
+    const d=new THREE.DirectionalLight(0xffffff,1.6);d.position.set(2,3,4);sc.add(d);
+    const cm=new THREE.PerspectiveCamera(35,1,.1,50);cm.position.set(1.9,1.5,2.6);cm.lookAt(0,0,0);
+    const cols={cube:'#d33a3a',cylinder:'#e8842c',sphere:'#2f86d1',cone:'#7a3ea8',pyramid:'#e6c82e',torus:'#2fb5a0'};
+    for(const t of list['3d']){
+      const m=mk(t,cols[t]);sc.add(m);r.render(sc,cm);
+      const o=document.createElement('canvas');o.width=o.height=160;o.getContext('2d').drawImage(cv,0,0);thumbs[t]=o;
+      sc.remove(m);m.geometry.dispose();m.material.dispose();
+    }
+    r.dispose();
+  }catch(e){}
+}
+
 /* kamera ichidagi tugmalar */
 function layout(){
-  btns=[];const n=9,g=6,bw=(W-g*(n+1))/n,bh=Math.max(36,H*.085),bs=Math.min(bh*1.8,W*.2);bucket={x:W-bs-g,y:H/2-bs/2,w:bs,h:bs};
-  const top=[{k:'mode',v:'2d',t:'2D'},{k:'mode',v:'3d',t:'3D'}];
-  list[mode].forEach(s=>top.push({k:'shape',v:s,t:names[s]}));
-  top.push({k:'add',t:'Qo\'shish'},{k:'undo',t:'Ortga'},{k:'clear',t:'Tozalash'});
-  top.forEach((b,i)=>btns.push({...b,x:g+i*(bw+g),y:g,w:bw,h:bh}));
+  btns=[];const g=6,bh=Math.max(36,H*.085),bs=Math.min(bh*1.8,W*.2);
+  bucket={x:g,y:H/2-bs/2,w:bs,h:bs};
+  /* o'ng tomonda Tinkercad uslubidagi shakllar menyusi */
+  const pw=Math.min(Math.max(W*.22,200),270),pad=10,cell=(pw-2*pad-2*g)/3,px=W-pw-g,py=g,th=34,tabH=34,tw2=(pw-2*pad-g)/2;
+  panel={x:px,y:py,w:pw,title:{x:px+pad,y:py+pad,w:pw-2*pad,h:th}};
+  let y=py+pad+th+8;
+  ['2d','3d'].forEach((m,i)=>btns.push({k:'mode',v:m,t:m.toUpperCase(),x:px+pad+i*(tw2+g),y,w:tw2,h:tabH}));
+  y+=tabH+10;
+  list[mode].forEach((sh,i)=>btns.push({k:'shape',v:sh,t:names[sh],x:px+pad+(i%3)*(cell+g),y:y+Math.floor(i/3)*(cell+g),w:cell,h:cell}));
+  panel.h=y-py+Math.ceil(list[mode].length/3)*(cell+g)-g+pad;
+  /* tepada chapda: qo'shish, ortga, tozalash */
+  const tw=Math.max(70,Math.min(150,(px-4*g)/3-g));
+  [{k:'add',t:"Qo'shish"},{k:'undo',t:'Ortga'},{k:'clear',t:'Tozalash'}].forEach((bt,i)=>btns.push({...bt,x:g+i*(tw+g),y:g,w:tw,h:bh}));
   const cw=Math.min(bh*1.1,W/8),total=colors.length*cw+(colors.length-1)*g,x0=(W-total)/2;
   colors.forEach((c,i)=>btns.push({k:'color',v:c,x:x0+i*(cw+g),y:H-bh-g,w:cw,h:bh}));
 }
@@ -73,9 +99,34 @@ function act(b){
   else if(b.k==='clear'){objs.forEach(drop);objs.length=0;grab=rot=null}
 }
 const isOn=b=>(b.k==='mode'&&b.v===mode)||(b.k==='shape'&&b.v===shape[mode])||(b.k==='color'&&b.v===color);
+function drawPanel(){
+  const p=panel,t=p.title;
+  ctx.beginPath();ctx.roundRect(p.x,p.y,p.w,p.h,14);ctx.fillStyle='rgba(255,255,255,.94)';ctx.fill();ctx.strokeStyle='#d5dbe4';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.beginPath();ctx.roundRect(t.x,t.y,t.w,t.h,8);ctx.fillStyle='#f7f9fc';ctx.fill();ctx.stroke();
+  ctx.fillStyle='#1f2a3a';ctx.font='600 15px "Trebuchet MS",sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText('Asosiy shakllar',t.x+12,t.y+t.h/2);
+  const ax=t.x+t.w-16,ay=t.y+t.h/2;
+  ctx.beginPath();ctx.moveTo(ax-5,ay-3);ctx.lineTo(ax+5,ay-3);ctx.lineTo(ax,ay-9);ctx.fill();
+  ctx.beginPath();ctx.moveTo(ax-5,ay+3);ctx.lineTo(ax+5,ay+3);ctx.lineTo(ax,ay+9);ctx.fill();
+}
 function drawBtns(hover,prog){
+  drawPanel();
   for(const b of btns){
-    const on=isOn(b),hv=b===hover,rr=()=>{ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,8)};
+    const on=isOn(b),hv=b===hover,rr=()=>{ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,b.k==='shape'?10:8)};
+    if(b.k==='shape'){
+      rr();ctx.fillStyle=hv?'#e3ecf9':'#f1f4f8';ctx.fill();
+      if(mode==='3d'){const im=thumbs[b.v];if(im)ctx.drawImage(im,b.x+4,b.y+4,b.w-8,b.h-8)}
+      else{path(b.v,b.x+b.w/2,b.y+b.h/2,b.w*.55);ctx.globalAlpha=.85;ctx.fillStyle=color;ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle='#334155';ctx.lineWidth=2.5;ctx.stroke()}
+      if(hv&&prog>0){ctx.save();rr();ctx.clip();ctx.fillStyle='#3b82f6';ctx.fillRect(b.x,b.y+b.h-6,b.w*prog,6);ctx.restore()}
+      if(hv){ctx.fillStyle='#1f2a3a';ctx.font='600 11px "Trebuchet MS",sans-serif';ctx.textAlign='center';ctx.textBaseline='bottom';ctx.fillText(b.t,b.x+b.w/2,b.y+b.h-8)}
+      rr();ctx.lineWidth=on?3:1;ctx.strokeStyle=on?'#2f6fed':'#d5dbe4';ctx.stroke();
+      continue;
+    }
+    if(b.k==='mode'){
+      rr();ctx.fillStyle=on?'#2f6fed':(hv?'#dbe6fb':'#e9edf3');ctx.fill();
+      if(hv&&prog>0){ctx.save();rr();ctx.clip();ctx.fillStyle='rgba(47,111,237,.55)';ctx.fillRect(b.x,b.y,b.w*prog,b.h);ctx.restore()}
+      ctx.fillStyle=on?'#fff':'#334155';ctx.font='700 14px "Trebuchet MS",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(b.t,b.x+b.w/2,b.y+b.h/2);
+      continue;
+    }
     rr();ctx.fillStyle=b.k==='color'?b.v:(hv?'rgba(255,180,84,.35)':'rgba(14,23,38,.78)');ctx.fill();
     if(hv&&prog>0){
       if(b.k==='color'){ctx.beginPath();ctx.arc(b.x+b.w/2,b.y+b.h/2,Math.min(b.w,b.h)/2+4,-Math.PI/2,-Math.PI/2+prog*Math.PI*2);ctx.strokeStyle='#ffb454';ctx.lineWidth=4;ctx.stroke()}
@@ -147,6 +198,7 @@ function path(t,x,y,s){
   let pts;
   if(t==='square')pts=[[-h,-h],[h,-h],[h,h],[-h,h]];
   else if(t==='triangle')pts=[[0,-h],[h,h*.8],[-h,h*.8]];
+  else if(t==='pentagon'||t==='hexagon'){const n=t==='pentagon'?5:6;pts=Array.from({length:n},(_,i)=>{const a=i*2*Math.PI/n-Math.PI/2;return[Math.cos(a)*h,Math.sin(a)*h]})}
   else pts=Array.from({length:10},(_,i)=>{const a=i*Math.PI/5-Math.PI/2,q=i%2?h*.45:h;return[Math.cos(a)*q,Math.sin(a)*q]});
   pts.forEach((p,i)=>i?ctx.lineTo(x+p[0],y+p[1]):ctx.moveTo(x+p[0],y+p[1]));ctx.closePath();
 }
@@ -242,7 +294,7 @@ async function start(){
     lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2});
     resize();
     msg.className='hint';setTimeout(()=>msg.classList.add('gone'),22000);
-    msg.textContent='Shakl: ikki qo\'lni bir-biriga yaqinlashtiring. Tugma: ko\'rsatkich barmoqni cho\'zib tugma ustida ushlab turing. Siljitish: besh barmoqni bir joyga to\'plang, keyin barmoqlarni yoysangiz kattalashadi, yopsangiz kichrayadi. Chelakka tushirsangiz o\'chadi. Boshqa qo\'lga olish: ikkinchi qo\'l bilan ham ushlab, birinchisini oching. Qo\'lni kameraga tez yaqinlashtirsangiz yoki uzoqlashtirsangiz shakl tushadi. 3D burish: ko\'rsatkich va o\'rta barmoqni cho\'zib harakatlantiring.';
+    msg.textContent='Shakl: ikki qo\'lni bir-biriga yaqinlashtiring. Tanlash: ko\'rsatkich barmoqni cho\'zib, o\'ng tomondagi shakllar menyusi yoki tugma ustida ushlab turing. Siljitish: besh barmoqni bir joyga to\'plang, keyin barmoqlarni yoysangiz kattalashadi, yopsangiz kichrayadi. Chelakka tushirsangiz o\'chadi. Boshqa qo\'lga olish: ikkinchi qo\'l bilan ham ushlab, birinchisini oching. Qo\'lni kameraga tez yaqinlashtirsangiz yoki uzoqlashtirsangiz shakl tushadi. 3D burish: ko\'rsatkich va o\'rta barmoqni cho\'zib harakatlantiring.';
     if(!started){started=true;loop()}
   }catch(e){
     msg.textContent='Ishga tushmadi: '+(e&&e.message?e.message:e)+'. Sahifani https:// yoki localhost orqali oching va kameraga ruxsat bering.';
@@ -250,7 +302,7 @@ async function start(){
   }
 }
 $('#retry').onclick=start;
-resize();start();
+makeThumbs();resize();start();
 </script>
 </body>
 </html>
