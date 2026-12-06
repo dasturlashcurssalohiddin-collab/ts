@@ -99,6 +99,31 @@ function drawBucket(on){
 function resize(){W=stage.clientWidth;H=stage.clientHeight;c2.width=W;c2.height=H;renderer.setSize(W,H,false);cam.right=W;cam.bottom=-H;cam.updateProjectionMatrix();layout()}
 addEventListener('resize',resize);
 
+/* qaltirashni yo'qotish: One Euro filtri (qo'l tinch tursa nuqtalar qotadi, tez harakatda kechikmaydi) */
+class OE{
+  constructor(mc=1,beta=12,dc=1){this.mc=mc;this.b=beta;this.dc=dc;this.x=null;this.dx=0;this.t=0}
+  a(f,dt){const r=2*Math.PI*f*dt;return r/(r+1)}
+  f(v,t){
+    if(this.x===null){this.x=v;this.t=t;return v}
+    const dt=Math.max((t-this.t)/1000,.001);this.t=t;
+    this.dx+=this.a(this.dc,dt)*((v-this.x)/dt-this.dx);
+    this.x+=this.a(this.mc+this.b*Math.abs(this.dx),dt)*(v-this.x);
+    return this.x;
+  }
+}
+const banks={};
+function smooth(res){
+  const t=performance.now(),hd=res.handedness||res.handednesses||[],keys=[],out=[];
+  (res.landmarks||[]).forEach((l,i)=>{
+    let key=(hd[i]&&hd[i][0]&&hd[i][0].categoryName)||'h';
+    if(keys.includes(key))key+=i;keys.push(key);
+    const bk=banks[key]||(banks[key]=l.map(()=>({x:new OE(),y:new OE()})));
+    out.push(l.map((q,j)=>({x:bk[j].x.f(q.x,t),y:bk[j].y.f(q.y,t),z:q.z})));
+  });
+  for(const k of Object.keys(banks))if(!keys.includes(k))delete banks[k];
+  return out;
+}
+
 /* qo'l holatlari */
 const map=(nx,ny)=>{const k=Math.max(W/vw,H/vh);return{x:(W-vw*k)/2+(1-nx)*vw*k,y:(H-vh*k)/2+ny*vh*k}};
 const D=(a,b)=>Math.hypot((a.x-b.x)*vw,(a.y-b.y)*vh);
@@ -129,7 +154,7 @@ function path(t,x,y,s){
 function loop(){
   requestAnimationFrame(loop);
   if(!lm||video.readyState<2)return;
-  if(video.currentTime!==lastT){lastT=video.currentTime;hands=lm.detectForVideo(video,performance.now()).landmarks||[]}
+  if(video.currentTime!==lastT){lastT=video.currentTime;hands=smooth(lm.detectForVideo(video,performance.now()))}
   const now=performance.now(),ps=hands.map(pose);
   const G=ps.filter(q=>q.k==='grab'),R=ps.find(q=>q.k==='rot'),P=ps.find(q=>q.k==='point');
 
