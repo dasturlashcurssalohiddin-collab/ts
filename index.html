@@ -37,7 +37,7 @@ import {HandLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@medi
 const $=s=>document.querySelector(s);
 const video=$('#video'),c2=$('#c2'),ctx=c2.getContext('2d'),c3=$('#c3'),stage=$('#stage'),msg=$('#msg');
 let mode='3d',shape={'2d':'circle','3d':'cube'},color='#7c9cff';
-const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz',cube:'Kub',sphere:'Shar',cone:'Konus',torus:'Halqa',pentagon:'Beshburchak',hexagon:'Oltiburchak',cylinder:'Silindr',pyramid:'Piramida',capsule:'Kapsula',tetra:'Tetraedr',octa:'Oktaedr',dodeca:'Dodekaedr',icosa:'Ikosaedr',hexprism:'Prizma',diamond:'Romb',octagon:'Sakkizburchak',cross:'Plyus',arrow:'Strelka',heart:'Yurak',bolt:'Chaqmoq'};
+const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz',cube:'Kub',sphere:'Shar',cone:'Konus',torus:'Halqa',pentagon:'Beshburchak',hexagon:'Oltiburchak',cylinder:'Silindr',pyramid:'Piramida',image:'Rasm',capsule:'Kapsula',tetra:'Tetraedr',octa:'Oktaedr',dodeca:'Dodekaedr',icosa:'Ikosaedr',hexprism:'Prizma',diamond:'Romb',octagon:'Sakkizburchak',cross:'Plyus',arrow:'Strelka',heart:'Yurak',bolt:'Chaqmoq'};
 const list={'2d':['circle','square','triangle','star','heart','diamond','pentagon','hexagon','octagon','cross','arrow','bolt'],'3d':['cube','cylinder','sphere','cone','pyramid','torus','capsule','tetra','octa','dodeca','icosa','hexprism']};
 const colors=['#ff7a59','#ffd166','#06d6a0','#4cc9f0','#7c9cff','#f15bb5','#ffffff'],A='#7c9cff',NP={pentagon:5,hexagon:6,octagon:8};
 const tags={grab:'Ushlash',open:'Katta/kichik',rot:'Burish',point:'Bosish'};
@@ -60,7 +60,7 @@ scene.add(new THREE.AmbientLight(0xffffff,.9));
 const dl=new THREE.DirectionalLight(0xffffff,1.6);dl.position.set(200,300,600);scene.add(dl);
 const geos={cube:()=>new THREE.BoxGeometry(1,1,1),cylinder:()=>new THREE.CylinderGeometry(.5,.5,1,32),pyramid:()=>new THREE.ConeGeometry(.62,1,4),sphere:()=>new THREE.SphereGeometry(.5,32,24),cone:()=>new THREE.ConeGeometry(.5,1,32),torus:()=>new THREE.TorusGeometry(.35,.13,16,48),capsule:()=>new THREE.CapsuleGeometry(.3,.4,8,24),tetra:()=>new THREE.TetrahedronGeometry(.66),octa:()=>new THREE.OctahedronGeometry(.6),dodeca:()=>new THREE.DodecahedronGeometry(.55),icosa:()=>new THREE.IcosahedronGeometry(.55),hexprism:()=>new THREE.CylinderGeometry(.5,.5,.8,6)};
 const mk=(t,c)=>new THREE.Mesh(geos[t](),new THREE.MeshStandardMaterial({color:c,roughness:.4,metalness:.1}));
-const drop=o=>{if(o.mesh){scene.remove(o.mesh);o.mesh.geometry.dispose();o.mesh.material.dispose()}};
+const drop=o=>{if(o.mesh){scene.remove(o.mesh);o.mesh.geometry.dispose();[].concat(o.mesh.material).forEach(m=>m.dispose())}};
 
 function makeThumbs(){
   try{
@@ -93,7 +93,7 @@ function layout(){
   panel.h=y-py+Math.ceil(list[mode].length/3)*(cell+g)-g+pad;
   const tw=Math.max(54,Math.min(116,(px-6*g-16)/4));
   const rows=[[{k:'add',t:"Qo'shish"},{k:'dup',t:'Nusxa'},{k:'undo',t:'Ortga'},{k:'clear',t:'Tozalash'}],
-   [{k:'snap',t:snap?"To'r: ON":"To'r: OFF"},{k:'zup',t:'Oldinga'},{k:'zdn',t:'Orqaga'},{k:'stl',t:'STL saqlash'}],[{k:'grav',t:grav?"Og'irlik: ON":"Og'irlik: OFF"}]];
+   [{k:'snap',t:snap?"To'r: ON":"To'r: OFF"},{k:'zup',t:'Oldinga'},{k:'zdn',t:'Orqaga'},{k:'stl',t:'STL saqlash'}],[{k:'grav',t:grav?"Og'irlik: ON":"Og'irlik: OFF"},{k:'img',t:'Rasm yuklash'}]];
   rows.forEach((row,r)=>row.forEach((bt,i)=>btns.push({...bt,x:g+8+i*(tw+g),y:g+8+r*(bh+g),w:tw,h:bh})));
   bar={x:g,y:g,w:4*tw+3*g+16,h:rows.length*bh+(rows.length-1)*g+16};
   const cw=Math.min(bh*1.1,W/9),total=colors.length*cw+(colors.length-1)*g,x0=(W-total)/2;
@@ -117,8 +117,71 @@ function addObj(x,y){
 function dupObj(){
   if(!sel)return say("Avval shaklni tanlang (unga tegining)");
   const o={...sel,x:sel.x+GRID,y:sel.y+GRID,vx:0,vy:0,wx:0,wy:0};
-  if(o.d==='3d'){o.mesh=mk(o.t,o.c);scene.add(o.mesh)}
+  if(o.d==='3d'){o.mesh=o.img?new THREE.Mesh(sel.mesh.geometry.clone(),sel.mesh.material.map(m=>m.clone())):mk(o.t,o.c);scene.add(o.mesh)}
   objs.push(o);sel=o;
+}
+/* RASM -> 3D: fonni olib tashlab, rasm konturidan qalin jism yasaydi, rasm old va orqa tomonga yopishtiriladi */
+const fin=document.createElement('input');fin.type='file';fin.accept='image/*';
+fin.onchange=()=>{if(fin.files[0])addImage(fin.files[0]);fin.value=''};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();const f=[...e.dataTransfer.files].find(f=>f.type.startsWith('image/'));if(f)addImage(f)});
+addEventListener('paste',e=>{const f=[...((e.clipboardData&&e.clipboardData.files)||[])].find(f=>f.type.startsWith('image/'));if(f)addImage(f)});
+function addImage(file){
+  const url=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{try{buildImage(im)}catch(e){say("Rasmni 3D ga aylantirib bo'lmadi: "+e.message)}URL.revokeObjectURL(url)};
+  im.onerror=()=>say("Rasm o'qilmadi");im.src=url;
+}
+function buildImage(im){
+  const M=160,k=M/Math.max(im.width,im.height),mw=Math.max(8,Math.round(im.width*k)),mh=Math.max(8,Math.round(im.height*k)),N=mw*mh;
+  const cv=document.createElement('canvas');cv.width=mw;cv.height=mh;
+  const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(im,0,0,mw,mh);
+  const d=cx.getImageData(0,0,mw,mh).data;
+  let tr=false;for(let i=3;i<d.length;i+=4)if(d[i]<250){tr=true;break}
+  const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  const cs=[[0,0],[mw-1,0],[0,mh-1],[mw-1,mh-1]].map(([x,y])=>{const i=(y*mw+x)*4;return[d[i],d[i+1],d[i+2]]});
+  const same=cs.every(c=>dist(c,cs[0])<40);
+  const isBg=i=>tr?d[i*4+3]<128:(same&&dist([d[i*4],d[i*4+1],d[i*4+2]],cs[0])<48);
+  /* chetdan fonni topish (ichki bir xil ranglar saqlanadi) */
+  const out=new Uint8Array(N),q=[];
+  const push=i=>{if(!out[i]&&isBg(i)){out[i]=1;q.push(i)}};
+  for(let x=0;x<mw;x++){push(x);push((mh-1)*mw+x)}
+  for(let y=0;y<mh;y++){push(y*mw);push(y*mw+mw-1)}
+  while(q.length){const i=q.pop(),x=i%mw,y=(i/mw)|0;if(x>0)push(i-1);if(x<mw-1)push(i+1);if(y>0)push(i-mw);if(y<mh-1)push(i+mw)}
+  const mask=new Uint8Array(N);for(let i=0;i<N;i++)mask[i]=out[i]?0:1;
+  /* eng katta bo'lakni qoldirish */
+  const lab=new Int32Array(N);let best=0,bn=0,nl=0;
+  for(let s0=0;s0<N;s0++)if(mask[s0]&&!lab[s0]){nl++;let c=0;const st=[s0];lab[s0]=nl;
+    while(st.length){const i=st.pop();c++;const x=i%mw,y=(i/mw)|0;
+      for(const j of[x>0?i-1:-1,x<mw-1?i+1:-1,y>0?i-mw:-1,y<mh-1?i+mw:-1])if(j>=0&&mask[j]&&!lab[j]){lab[j]=nl;st.push(j)}}
+    if(c>bn){bn=c;best=nl}}
+  if(!best){mask.fill(1);lab.fill(1);best=1}
+  let cnt=0,R=0,G=0,B=0;
+  for(let i=0;i<N;i++){mask[i]=lab[i]===best?1:0;if(mask[i]){cnt++;R+=d[i*4];G+=d[i*4+1];B+=d[i*4+2]}}
+  /* kontur: piksel chetlari bo'ylab yurib, silliqlash */
+  let pts;
+  if(cnt===N)pts=[[0,0],[mw,0],[mw,mh],[0,mh]];
+  else{
+    const V=mw+1,E=new Map(),m=(x,y)=>x>=0&&y>=0&&x<mw&&y<mh&&mask[y*mw+x],add=(a,b)=>{if(!E.has(a))E.set(a,b)};
+    for(let y=0;y<mh;y++)for(let x=0;x<mw;x++)if(mask[y*mw+x]){const a=y*V+x;
+      if(!m(x,y-1))add(a,a+1);if(!m(x+1,y))add(a+1,a+1+V);if(!m(x,y+1))add(a+1+V,a+V);if(!m(x-1,y))add(a+V,a)}
+    const st=E.keys().next().value;let c=st;pts=[];
+    do{pts.push([c%V,(c/V)|0]);c=E.get(c)}while(c!==undefined&&c!==st&&pts.length<=E.size);
+    for(let it=0;it<3;it++)pts=pts.map((p,i)=>{const a=pts[(i+pts.length-1)%pts.length],b=pts[(i+1)%pts.length];return[(a[0]+2*p[0]+b[0])/4,(a[1]+2*p[1]+b[1])/4]});
+    if(pts.length>400){const t=Math.ceil(pts.length/400);pts=pts.filter((_,i)=>i%t===0)}
+  }
+  const sh=new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0]/mw,1-p[1]/mh)));
+  const geo=new THREE.ExtrudeGeometry(sh,{depth:.12,bevelEnabled:false,steps:1});
+  const mx=Math.max(mw,mh);geo.translate(-.5,-.5,-.06);geo.scale(mw/mx,mh/mx,1);
+  /* tekstura: asl rasm, yuqori sifatda */
+  const T=Math.min(1024,Math.max(im.width,im.height)),tk=T/Math.max(im.width,im.height),tc=document.createElement('canvas');
+  tc.width=Math.round(im.width*tk);tc.height=Math.round(im.height*tk);tc.getContext('2d').drawImage(im,0,0,tc.width,tc.height);
+  const tex=new THREE.CanvasTexture(tc);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
+  const side=new THREE.MeshStandardMaterial({color:new THREE.Color(`rgb(${Math.round(R/cnt*.8)},${Math.round(G/cnt*.8)},${Math.round(B/cnt*.8)})`),roughness:.7});
+  const mesh=new THREE.Mesh(geo,[new THREE.MeshStandardMaterial({map:tex,roughness:.55,metalness:.05}),side]);
+  scene.add(mesh);
+  const o={d:'3d',t:'image',img:true,c:'#ffffff',x:sn(W/2),y:sn(H/2),z:0,s:Math.min(W,H)*.4,rx:.12,ry:-.35,rz:0,vx:0,vy:0,wx:0,wy:0,mesh};
+  objs.push(o);sel=o;
+  say(cnt===N?"Rasm qalin 3D lavhaga aylandi. Burish: ko'rsatkich + o'rta barmoq":"Fon olib tashlandi: rasm o'z shaklida 3D jism bo'ldi. Burish: ko'rsatkich + o'rta barmoq");
 }
 function exportSTL(){
   const ms=objs.filter(o=>o.d==='3d');
@@ -134,19 +197,20 @@ function exportSTL(){
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
   say("model.stl saqlandi (eng katta o'lcham 60 mm) \u2014 3D printer yoki Tinkercadga yuklang");
 }
-function act(b){
+function act(b,hand){
   if(b.k==='mode'){mode=b.v;layout()}
   else if(b.k==='shape')shape[mode]=b.v;
-  else if(b.k==='color'){color=b.v;if(sel){sel.c=b.v;if(sel.mesh)sel.mesh.material.color.set(b.v)}}
+  else if(b.k==='color'){color=b.v;if(sel){sel.c=b.v;if(sel.mesh&&!sel.img)sel.mesh.material.color.set(b.v)}}
   else if(b.k==='add'){const n=objs.length;addObj(W/2+((n%5)-2)*28,H/2+((n%3)-1)*28)}
   else if(b.k==='undo'){const o=objs.pop();if(o){drop(o);if(sel===o)sel=null;if(grab&&grab.o===o)grab=null;if(rot&&rot.o===o)rot=null}}
   else if(b.k==='clear'){objs.forEach(drop);objs.length=0;grab=rot=sel=null}
   else if(b.k==='dup')dupObj();
   else if(b.k==='snap'){snap=!snap;layout();say(snap?"To'rga yopishish yoqildi: joy, o'lcham va burchak qadamlar bilan o'zgaradi":"To'rga yopishish o'chirildi")}
   else if(b.k==='zup'||b.k==='zdn'){if(!sel)return say("Avval shaklni tanlang");sel.z+=(b.k==='zup'?1:-1)*ZSTEP}
+  else if(b.k==='img'){if(hand)say("Rasm tanlash oynasi uchun tugmani sichqoncha bilan bosing yoki rasmni oynaga tashlang");else fin.click()}
   else if(b.k==='stl')exportSTL();
-  else if(b.k==='ocolor'&&sel){sel.c=b.v;if(sel.mesh)sel.mesh.material.color.set(b.v)}
-  else if(b.k==='oshape'&&sel){const l=list[sel.d],n=l.length;sel.t=l[(l.indexOf(sel.t)+b.v+n)%n];if(sel.mesh){sel.mesh.geometry.dispose();sel.mesh.geometry=geos[sel.t]()}}
+  else if(b.k==='ocolor'&&sel){sel.c=b.v;if(sel.mesh&&!sel.img)sel.mesh.material.color.set(b.v)}
+  else if(b.k==='oshape'&&sel){if(sel.img)return say("Rasmning shaklini almashtirib bo'lmaydi");const l=list[sel.d],n=l.length;sel.t=l[(l.indexOf(sel.t)+b.v+n)%n];if(sel.mesh){sel.mesh.geometry.dispose();sel.mesh.geometry=geos[sel.t]()}}
   else if(b.k==='odesel')sel=null;
   else if(b.k==='grav'){grav=!grav;layout();say(grav?"Og'irlik yoqildi: shakllar yerga tushadi":"Og'irlik o'chirildi: shakllar havoda suzadi")}
 }
@@ -340,7 +404,7 @@ function loop(){
 
   ctxBar();let hover=P?btns.concat(cbtns).find(b=>inBtn(P.p,b))||null:null,prog=0;
   if(hover!==dwell.b)dwell={b:hover,t:now,done:false};
-  if(hover&&!dwell.done){prog=Math.min(1,(now-dwell.t)/DWELL);if(prog>=1){act(hover);dwell.done=true;prog=0}}
+  if(hover&&!dwell.done){prog=Math.min(1,(now-dwell.t)/DWELL);if(prog>=1){act(hover,true);dwell.done=true;prog=0}}
 
   /* ko'rsatkich barmoq shaklga qaratilsa: halqa to'lsa tanlanadi */
   const oh=(P&&!hover&&!grab)?hit(P.p):null;let oprog=0;
@@ -418,7 +482,7 @@ async function start(){
     lm=await HandLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:"GPU"},runningMode:"VIDEO",numHands:2});
     resize();
     msg.className='hint';tm=setTimeout(()=>msg.classList.add('gone'),24000);
-    msg.textContent='Tanlash: ko\'rsatkich barmoqni shaklga qaratib turing, halqa to\'lsa tanlanadi (boshqa qo\'l holatida barmoq faqat turtadi). Tanlangan shakl ostida rang va shakl tugmalari chiqadi. Vision Pro kabi: tanlab, ikki qo\'l bilan chimdib yoysangiz kattalashadi, burasangiz buriladi. Besh barmoqni to\'plab ushlang, qo\'lni ochib otish. Sichqoncha: bosib tanlang.';
+    msg.textContent='Tanlash: ko\'rsatkich barmoqni shaklga qaratib turing, halqa to\'lsa tanlanadi (boshqa qo\'l holatida barmoq faqat turtadi). Tanlangan shakl ostida rang va shakl tugmalari chiqadi. Vision Pro kabi: tanlab, ikki qo\'l bilan chimdib yoysangiz kattalashadi, burasangiz buriladi. Besh barmoqni to\'plab ushlang, qo\'lni ochib otish. Sichqoncha: bosib tanlang. Rasm: Rasm yuklash tugmasi, oynaga tashlash yoki Ctrl+V.';
     if(!started){started=true;loop()}
   }catch(e){
     msg.textContent='Ishga tushmadi: '+(e&&e.message?e.message:e)+'. Sahifani https:// yoki localhost orqali oching va kameraga ruxsat bering.';
