@@ -16,6 +16,8 @@ body{background:#05060b;color:var(--fg);font:500 14px/1.4 Inter,"SF Pro Display"
 #stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55))}
 #video{transform:scaleX(-1);object-fit:cover;filter:brightness(.55) saturate(.8) contrast(1.1)}
 #c2{touch-action:none}
+#ch{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:50}
+.ib.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#06121a}
 #ui{position:fixed;inset:0;pointer-events:none}
 #ui>*{position:absolute;pointer-events:auto}
 .glass{background:var(--glass);backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);border:1px solid var(--bd);box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.14);border-radius:26px}
@@ -79,6 +81,9 @@ body{background:#05060b;color:var(--fg);font:500 14px/1.4 Inter,"SF Pro Display"
 <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></symbol>
 <symbol id="i-l" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
 <symbol id="i-r" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-rot" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 6 3 3v2H6v-2l3-3z"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
 </defs></svg>
 <div id="stage"><video id="video" playsinline muted></video><canvas id="c3"></canvas><canvas id="c2"></canvas></div>
 <div id="ui">
@@ -92,6 +97,7 @@ body{background:#05060b;color:var(--fg);font:500 14px/1.4 Inter,"SF Pro Display"
     <i class="sep"></i>
     <button class="t dk" data-a="snap"><svg class="ic"><use href="#i-grid"/></svg>To'r</button>
     <button class="t dk on" data-a="grav"><svg class="ic"><use href="#i-grav"/></svg>Og'irlik</button>
+    <button class="t dk" data-a="rotmode"><svg class="ic"><use href="#i-rot"/></svg>Burish</button>
     <i class="sep"></i>
     <button class="t dk" data-a="zup"><svg class="ic"><use href="#i-up"/></svg>Oldinga</button>
     <button class="t dk" data-a="zdn"><svg class="ic"><use href="#i-dn"/></svg>Orqaga</button>
@@ -109,6 +115,8 @@ body{background:#05060b;color:var(--fg);font:500 14px/1.4 Inter,"SF Pro Display"
     <button class="t ib" data-a="cyc" data-v="1"><svg class="ic"><use href="#i-r"/></svg></button>
     <i class="vsep"></i><div id="sws"></div><i class="vsep"></i>
     <button class="t ib" data-a="dup"><svg class="ic"><use href="#i-copy"/></svg></button>
+    <button class="t ib" data-a="pin" title="Qotirish"><svg class="ic"><use href="#i-pin"/></svg></button>
+    <button class="t ib" data-a="grp" title="Birlashtirish"><svg class="ic"><use href="#i-link"/></svg></button>
     <button class="t ib dng" data-a="del"><svg class="ic"><use href="#i-trash"/></svg></button>
   </div>
   <button id="help" class="t glass" data-a="legend">?</button>
@@ -117,11 +125,13 @@ body{background:#05060b;color:var(--fg);font:500 14px/1.4 Inter,"SF Pro Display"
     <p><b>Ko'rsatkich barmoq</b> — shaklga yoki tugmaga qarating, halqa to'lsa tanlanadi</p>
     <p><b>Ikki qo'l bilan chimdish</b> — kattalashtirish va burish</p>
     <p><b>Ko'rsatkich + o'rta barmoq</b> — 3D shaklni aylantirish</p>
+    <p><b>Qurish</b> — shakllarni yonma-yon qo'ying, tanlab <b>Birlashtirish</b> bosing: ular bitta jism bo'lib birga suriladi, kattalashadi, buriladi. <b>Qotirish</b> shaklni joyida ushlaydi. <b>Burish</b> tugmasi: chimdib sudrasangiz buriladi</p>
     <p style="margin:0"><b>Ochiq kaft</b> — shaklni turtish</p>
   </div>
   <div id="boot" class="glass"><div class="sp"></div><div id="bt">Kamera yoqilmoqda…</div><button id="retry" class="t">Qayta urinish</button></div>
 </div>
 
+<canvas id="ch"></canvas>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from "three";
@@ -129,6 +139,7 @@ import {STLExporter} from "three/addons/exporters/STLExporter.js";
 import {HandLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const ch=$('#ch'),chx=ch.getContext('2d');
 const video=$('#video'),c2=$('#c2'),ctx=c2.getContext('2d'),c3=$('#c3');
 let mode='3d',shape={'2d':'circle','3d':'cube'},color='#7c7cff';
 const names={circle:'Aylana',square:'Kvadrat',triangle:'Uchburchak',star:'Yulduz',heart:'Yurak',diamond:'Romb',pentagon:'Beshburchak',hexagon:'Oltiburchak',octagon:'Sakkizburchak',cross:'Plyus',arrow:'Strelka',bolt:'Chaqmoq',cube:'Kub',cylinder:'Silindr',sphere:'Shar',cone:'Konus',pyramid:'Piramida',torus:'Halqa',capsule:'Kapsula',tetra:'Tetraedr',octa:'Oktaedr',dodeca:'Dodekaedr',icosa:'Ikosaedr',hexprism:'Prizma'};
@@ -136,7 +147,7 @@ const list={'2d':['circle','square','triangle','star','heart','diamond','pentago
 const colors=['#ff6b5e','#ffb02e','#ffe14d','#3ddc97','#38bdf8','#7c7cff','#e879f9','#f4f4f5'],NP={pentagon:5,hexagon:6,octagon:8};
 const BONES=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const objs=[],DWELL=450,GRID=40,ZSTEP=40,A='#8b7bff';
-let grab=null,manip=null,sel=null,lastSel=undefined,md=null,snap=false,grav=true,hands=[],hkeys=[],lm=null,lastT=-1,lastF=0,started=false,W=1,H=1,vw=640,vh=480,tm=0,thumbs={},tgts=[],prevPin=[],nHands=-1;
+let grab=null,manip=null,sel=null,lastSel=undefined,md=null,snap=false,grav=true,rotMode=false,gid=0,hands=[],hkeys=[],lm=null,lastT=-1,lastF=0,started=false,W=1,H=1,vw=640,vh=480,tm=0,thumbs={},tgts=[],prevPin=[],nHands=-1;
 let arena={x0:100,x1:900,y0:12,y1:600},dwell={el:null,t:0,done:false},odw={o:null,t:0,done:false};
 
 /* ---------- three.js ---------- */
@@ -187,7 +198,7 @@ function tiles(){
 function sync(){
   $('#nm').textContent=names[sel?sel.t:shape[mode]];
   const c=sel?sel.c:color;$$('.sw').forEach(b=>b.classList.toggle('on',b.dataset.v===c));
-  $('[data-a=snap]').classList.toggle('on',snap);$('[data-a=grav]').classList.toggle('on',grav);
+  $('[data-a=snap]').classList.toggle('on',snap);$('[data-a=rotmode]').classList.toggle('on',rotMode);$('[data-a=pin]').classList.toggle('on',!!(sel&&sel.fix));$('[data-a=grp]').classList.toggle('on',!!(sel&&sel.g));$('[data-a=grav]').classList.toggle('on',grav);
 }
 $('#sws').innerHTML=colors.map(c=>`<button class="t sw" data-a="color" data-v="${c}" style="--c:${c}"></button>`).join('');
 function layout(){
@@ -196,7 +207,7 @@ function layout(){
 }
 function resize(){
   W=innerWidth;H=innerHeight;const r=Math.min(devicePixelRatio,2);
-  c2.width=W*r;c2.height=H*r;ctx.setTransform(r,0,0,r,0,0);
+  c2.width=W*r;c2.height=H*r;ctx.setTransform(r,0,0,r,0,0);ch.width=W*r;ch.height=H*r;chx.setTransform(r,0,0,r,0,0);
   renderer.setSize(W,H,false);cam.right=W;cam.bottom=-H;cam.updateProjectionMatrix();layout();
 }
 addEventListener('resize',resize);
@@ -205,14 +216,26 @@ addEventListener('resize',resize);
 const sn=v=>snap?Math.round(v/GRID)*GRID:v;
 const snR=a=>snap?Math.round(a/(Math.PI/12))*(Math.PI/12):a;
 const cl=v=>Math.max(40,Math.min(Math.min(arena.x1-arena.x0,arena.y1-arena.y0)*.9,v));
+const mem=o=>o.g?objs.filter(m=>m.g===o.g):[o];
+function moveBy(o,dx,dy){for(const m of mem(o)){m.x+=dx;m.y+=dy}}
+function sizeTo(o,ns){const f=ns/o.s;for(const m of mem(o))if(m!==o){m.x=o.x+(m.x-o.x)*f;m.y=o.y+(m.y-o.y)*f;m.s*=f}o.s=ns}
+function spin(o,a,b,c){const cs=Math.cos(c),sv=Math.sin(c);for(const m of mem(o)){m.rx+=a;m.ry+=b;m.rz+=c;if(c&&m!==o){const dx=m.x-o.x,dy=m.y-o.y;m.x=o.x+dx*cs-dy*sv;m.y=o.y+dx*sv+dy*cs}}}
+function group(){
+  if(!sel)return say("Avval shaklni tanlang");
+  if(sel.g){const id=sel.g;objs.forEach(m=>{if(m.g===id){m.g=null;m.fix=false}});return say("Ajratildi: shakllar erkin")}
+  const set=new Set([sel]);objs.forEach(m=>{if(m!==sel&&Math.hypot(m.x-sel.x,m.y-sel.y)<(m.s+sel.s)*.62)set.add(m)});
+  if(set.size<2)return say("Yaqin shakl yo'q: avval shakllarni bir-biriga tegizing");
+  [...set].forEach(m=>{if(m.g)objs.forEach(k=>{if(k.g===m.g)set.add(k)})});
+  const id=++gid;set.forEach(m=>{m.g=id;m.fix=true;m.vx=m.vy=0});say(`${set.size} ta shakl birlashtirildi`);
+}
 function addObj(){
-  const n=objs.length,o={d:mode,t:shape[mode],c:color,x:sn((arena.x0+arena.x1)/2+((n%5)-2)*34),y:sn(arena.y0+(arena.y1-arena.y0)*.3),z:0,s:Math.max(GRID,sn(Math.min(arena.x1-arena.x0,arena.y1-arena.y0)*.26)),rx:.5,ry:.7,rz:0,vx:0,vy:0,wx:0,wy:0};
+  const n=objs.length,o={d:mode,t:shape[mode],c:color,x:sn((arena.x0+arena.x1)/2+((n%5)-2)*34),y:sn(arena.y0+(arena.y1-arena.y0)*.3),z:0,s:Math.max(GRID,sn(Math.min(arena.x1-arena.x0,arena.y1-arena.y0)*.26)),rx:.5,ry:.7,rz:0,wz:0,fix:false,g:null,vx:0,vy:0,wx:0,wy:0};
   if(mode==='3d'){o.mesh=mk(o.t,o.c);scene.add(o.mesh)}
   objs.push(o);sel=o;return o;
 }
 function dupObj(){
   if(!sel)return say("Avval shaklni tanlang");
-  const o={...sel,x:sel.x+GRID,y:sel.y+GRID,vx:0,vy:0,wx:0,wy:0};
+  const o={...sel,x:sel.x+GRID,y:sel.y+GRID,vx:0,vy:0,wx:0,wy:0,wz:0,fix:false,g:null};
   if(o.d==='3d'){o.mesh=mk(o.t,o.c);scene.add(o.mesh)}
   objs.push(o);sel=o;
 }
@@ -246,6 +269,9 @@ function act(a,v){
   else if(a==='snap'){snap=!snap;say(snap?"To'rga yopishish yoqildi":"To'rga yopishish o'chirildi")}
   else if(a==='grav'){grav=!grav;say(grav?"Og'irlik yoqildi":"Og'irlik o'chirildi: shakllar suzadi")}
   else if(a==='zup'||a==='zdn'){if(!sel)return say("Avval shaklni tanlang");sel.z+=(a==='zup'?1:-1)*ZSTEP}
+  else if(a==='rotmode'){rotMode=!rotMode;say(rotMode?"Burish rejimi: chimdib sudrang, shakl buriladi":"Burish rejimi o'chirildi")}
+  else if(a==='pin'){if(!sel)return say("Avval shaklni tanlang");sel.fix=!sel.fix;if(sel.fix)sel.vx=sel.vy=0;say(sel.fix?"Qotirildi: shakl joyida turadi":"Qotirish olib tashlandi")}
+  else if(a==='grp')group();
   else if(a==='stl')exportSTL();
   else if(a==='legend')$('#legend').classList.toggle('hide');
   sync();
@@ -281,16 +307,16 @@ function pose(l,key){
   pinSt[key]=pinSt[key]?pr<.55:pr<.3;
   if(pinSt[key])return{k:'pinch',p:map((l[4].x+l[8].x)/2,(l[4].y+l[8].y)/2),idx};
   const i=ext(l,8,6),m=ext(l,12,10),r=curl(l,16,14),k=curl(l,20,18);
-  if(i&&m&&r&&k)return{k:'rot',p:map((l[8].x+l[12].x)/2,(l[8].y+l[12].y)/2),idx};
+  if(i&&m&&!ext(l,16,14)&&!ext(l,20,18))return{k:'rot',p:map((l[8].x+l[12].x)/2,(l[8].y+l[12].y)/2),idx};
   if(i&&curl(l,12,10)&&r&&k)return{k:'point',p:idx,idx};
   return{k:'none',p:idx,idx};
 }
 const hit=(p,d,pad=24)=>{let b=null,bd=1e9;for(const o of objs){if(d&&o.d!==d)continue;const q=Math.hypot(o.x-p.x,o.y-p.y);if(q<o.s*.6+pad&&q-o.z*.01<bd){b=o;bd=q-o.z*.01}}return b};
 const trail=(ph,o,t)=>{ph.push({t,x:o.x,y:o.y});while(ph.length&&t-ph[0].t>120)ph.shift()};
-function release(o,ph,now){const a=ph[0],b=ph[ph.length-1];if(a&&b&&b.t-a.t>30&&now-b.t<100){const dt=(b.t-a.t)/1000,c=v=>Math.max(-3000,Math.min(3000,v));o.vx=c((b.x-a.x)/dt);o.vy=c((b.y-a.y)/dt);o.wy=o.vx*.004;o.wx=o.vy*.004}}
+function release(o,ph,now){if(o.fix){o.vx=o.vy=0;return}const a=ph[0],b=ph[ph.length-1];if(a&&b&&b.t-a.t>30&&now-b.t<100){const dt=(b.t-a.t)/1000,c=v=>Math.max(-3000,Math.min(3000,v));o.vx=c((b.x-a.x)/dt);o.vy=c((b.y-a.y)/dt);o.wy=o.vx*.004;o.wx=o.vy*.004}}
 
 /* ---------- fizika ---------- */
-const held=o=>(grab&&grab.o===o)||(md&&md.o===o)||(manip&&manip.o===o&&!!manip.hold);
+const held=o=>(grab&&grab.o===o)||(md&&md.o===o)||(manip&&manip.o===o&&!!manip.hold)||rotS.o===o;
 const tip={};
 function physics(dt,ps){
   const now=performance.now();
@@ -298,15 +324,16 @@ function physics(dt,ps){
     const m=ps[i].idx,k=hkeys[i],pr=tip[k];tip[k]={x:m.x,y:m.y,t:now};
     if(!pr||ps[i].k!=='none')continue;
     const d=Math.max(.016,(now-pr.t)/1000),vx=(m.x-pr.x)/d,vy=(m.y-pr.y)/d;
-    for(const o of objs){if(held(o))continue;const dx=o.x-m.x,dy=o.y-m.y,dd=Math.hypot(dx,dy),r=o.s*.5+8;
+    for(const o of objs){if(held(o)||o.fix)continue;const dx=o.x-m.x,dy=o.y-m.y,dd=Math.hypot(dx,dy),r=o.s*.5+8;
       if(dd<r&&dd>1){const nx=dx/dd,ny=dy/dd,vn=vx*nx+vy*ny;o.x=m.x+nx*r;o.y=m.y+ny*r;if(vn>0){o.vx+=nx*vn*.8;o.vy+=ny*vn*.8;o.wy+=nx*vn*.003}}}
   }
   for(const o of objs){
     if(held(o))continue;
+    if(o.fix){o.vx=o.vy=0;o.rx+=o.wx*dt;o.ry+=o.wy*dt;o.rz+=(o.wz||0)*dt;const sp=Math.exp(-1.5*dt);o.wx*=sp;o.wy*=sp;o.wz=(o.wz||0)*sp;continue}
     const r=o.s*.5,k=Math.exp(-(grav?.25:1.2)*dt);
     if(grav)o.vy+=1800*dt;
-    o.vx*=k;o.vy*=k;o.x+=o.vx*dt;o.y+=o.vy*dt;o.rx+=o.wx*dt;o.ry+=o.wy*dt;
-    const sp=Math.exp(-1.5*dt);o.wx*=sp;o.wy*=sp;
+    o.vx*=k;o.vy*=k;o.x+=o.vx*dt;o.y+=o.vy*dt;o.rx+=o.wx*dt;o.ry+=o.wy*dt;o.rz+=(o.wz||0)*dt;
+    const sp=Math.exp(-1.5*dt);o.wx*=sp;o.wy*=sp;o.wz=(o.wz||0)*sp;
     const fl=arena.y1-r;
     if(o.y>fl){o.y=fl;o.vy=o.vy>120?-o.vy*.45:0;o.vx*=Math.exp(-3*dt);o.wy+=(o.vx/r-o.wy)*Math.min(1,6*dt)}
     if(o.y<arena.y0+r){o.y=arena.y0+r;o.vy=Math.abs(o.vy)*.5}
@@ -315,7 +342,7 @@ function physics(dt,ps){
     if(Math.abs(o.vx)<4)o.vx=0;
   }
   for(let i=0;i<objs.length;i++)for(let j=i+1;j<objs.length;j++){
-    const a=objs[i],b=objs[j],ha=held(a),hb=held(b);if(ha&&hb)continue;
+    const a=objs[i],b=objs[j],ha=held(a)||a.fix,hb=held(b)||b.fix;if(ha&&hb)continue;
     const dx=b.x-a.x,dy=b.y-a.y,rr=(a.s+b.s)*.45,dd=Math.hypot(dx,dy);if(dd>=rr||dd<.01)continue;
     const nx=dx/dd,ny=dy/dd,ov=rr-dd,ia=ha?0:1/(a.s*a.s),ib=hb?0:1/(b.s*b.s),sm=ia+ib;
     a.x-=nx*ov*ia/sm;a.y-=ny*ov*ia/sm;b.x+=nx*ov*ib/sm;b.y+=ny*ov*ib/sm;
@@ -329,17 +356,17 @@ const pt=e=>({x:e.clientX,y:e.clientY});
 c2.addEventListener('contextmenu',e=>e.preventDefault());
 c2.addEventListener('pointerdown',e=>{
   const p=pt(e),o=hit(p);
-  if(o){sel=o;o.vx=o.vy=0;md={o,ph:[],dx:o.x-p.x,dy:o.y-p.y,rot:o.d==='3d'&&(e.shiftKey||e.button===2),lx:p.x,ly:p.y};c2.setPointerCapture(e.pointerId)}
+  if(o){sel=o;o.vx=o.vy=0;md={o,ph:[],dx:o.x-p.x,dy:o.y-p.y,rot:rotMode||e.shiftKey||e.button===2,lx:p.x,ly:p.y};c2.setPointerCapture(e.pointerId)}
   else if(e.detail===2){const s0=mode;addObj();sel.x=sn(p.x);sel.y=sn(p.y)}
   else sel=null;
 });
 c2.addEventListener('pointermove',e=>{
   if(!md)return;const p=pt(e),o=md.o;
-  if(md.rot){o.ry+=(p.x-md.lx)*.012;o.rx+=(p.y-md.ly)*.012;md.lx=p.x;md.ly=p.y}
-  else{o.x=sn(p.x+md.dx);o.y=sn(p.y+md.dy);trail(md.ph,o,performance.now())}
+  if(md.rot){const dx=p.x-md.lx,dy=p.y-md.ly;if(o.d==='3d')spin(o,dy*.012,dx*.012,0);else spin(o,0,0,dx*.012);md.lx=p.x;md.ly=p.y}
+  else{moveBy(o,sn(p.x+md.dx)-o.x,sn(p.y+md.dy)-o.y);trail(md.ph,o,performance.now())}
 });
 c2.addEventListener('pointerup',()=>{if(md)release(md.o,md.ph,performance.now());md=null});
-c2.addEventListener('wheel',e=>{if(!sel)return;e.preventDefault();sel.s=cl(sn(sel.s*(e.deltaY<0?1.08:.93)))},{passive:false});
+c2.addEventListener('wheel',e=>{if(!sel)return;e.preventDefault();sizeTo(sel,cl(sn(sel.s*(e.deltaY<0?1.08:.93))))},{passive:false});
 addEventListener('keydown',e=>{
   if(e.key==='Delete'||e.key==='Backspace')act('del');
   else if((e.ctrlKey||e.metaKey)&&e.key==='z')act('undo');
@@ -372,26 +399,35 @@ function loop(){
   for(const q of starts){
     const b=uiAt(q.p);
     if(b){press(b);continue}
-    if(!grab){const o=hit(q.p,null,44);if(o){o.vx=o.vy=0;sel=o;grab={o,key:q.key,t:now,ph:[],dx:o.x-q.p.x,dy:o.y-q.p.y}}}
+    if(!grab){const o=hit(q.p,null,44);if(o){o.vx=o.vy=0;sel=o;grab={o,key:q.key,t:now,ph:[],dx:o.x-q.p.x,dy:o.y-q.p.y,lx:q.p.x,ly:q.p.y,wa:0,wb:0}}}
   }
   if(grab){
     const q=pin.find(v=>v.key===grab.key);
-    if(q){const r=grab.o.s*.5;grab.o.x=Math.max(arena.x0,Math.min(arena.x1,sn(q.p.x+grab.dx)));grab.o.y=Math.max(arena.y0,Math.min(arena.y1,sn(q.p.y+grab.dy)));grab.t=now;trail(grab.ph,grab.o,now)}
-    else if(now-grab.t>100){release(grab.o,grab.ph,grab.t);grab=null}
+    const cv=v=>Math.max(-10,Math.min(10,v));
+    if(q){const o=grab.o;
+      if(rotMode){const d2=Math.max(.016,(now-grab.t)/1000),dx=q.p.x-grab.lx,dy=q.p.y-grab.ly;grab.lx=q.p.x;grab.ly=q.p.y;
+        if(o.d==='3d')spin(o,dy*.012,dx*.012,0);else spin(o,0,0,dx*.012);
+        grab.wa=grab.wa*.6+dx*.012/d2*.4;grab.wb=grab.wb*.6+dy*.012/d2*.4;grab.t=now}
+      else{const tx=Math.max(arena.x0,Math.min(arena.x1,sn(q.p.x+grab.dx))),ty=Math.max(arena.y0,Math.min(arena.y1,sn(q.p.y+grab.dy)));moveBy(o,tx-o.x,ty-o.y);grab.t=now;trail(grab.ph,o,now)}}
+    else if(now-grab.t>100){const o=grab.o;
+      if(rotMode){if(o.d==='3d'){o.wy=cv(grab.wa);o.wx=cv(grab.wb)}else o.wz=cv(grab.wa)}else release(o,grab.ph,grab.t);
+      grab=null}
   }
   /* ikki qo'l bilan chimdish: kattalashtirish va burish (Vision Pro kabi) */
   const T=grab?grab.o:sel;
   if(pin.length>=2&&T){
     const [a,b]=[pin[0].p,pin[1].p].sort((u,v)=>u.x-v.x),d=Math.hypot(a.x-b.x,a.y-b.y),ang=Math.atan2(b.y-a.y,b.x-a.x);
     if(!manip||manip.o!==T){manip={o:T,d0:d,a0:ang,s0:T.s,r0:T.rz,hold:!grab}}
-    if(manip.d0>20)T.s=cl(sn(manip.s0*d/manip.d0));
-    T.rz=manip.r0+(ang-manip.a0);manip.hold=!grab;if(manip.hold)T.vx=T.vy=0;
+    if(manip.d0>20)sizeTo(T,cl(sn(manip.s0*d/manip.d0)));
+    spin(T,0,0,manip.r0+(ang-manip.a0)-T.rz);manip.hold=!grab;if(manip.hold)T.vx=T.vy=0;
   }else manip=null;
 
   /* ko'rsatkich + o'rta barmoq: 3D shaklni burish */
-  if(R&&!rotS.o&&!md){const o=hit(R.p,'3d');if(o){sel=o;rotS.o=o;rotS.x=R.p.x;rotS.y=R.p.y;rotS.t=now}}
-  if(R&&rotS.o){const o=rotS.o;o.ry+=(R.p.x-rotS.x)*.012;o.rx+=(R.p.y-rotS.y)*.012;rotS.x=R.p.x;rotS.y=R.p.y;rotS.t=now}
-  else if(rotS.o&&now-rotS.t>250)rotS.o=null;
+  if(R&&!rotS.o&&!md&&!grab){const o=hit(R.p,null,36);if(o){sel=o;rotS={o,x:R.p.x,y:R.p.y,t:now,wa:0,wb:0}}}
+  if(R&&rotS.o){const o=rotS.o,dx=R.p.x-rotS.x,dy=R.p.y-rotS.y,d2=Math.max(.016,(now-rotS.t)/1000);
+    if(o.d==='3d')spin(o,dy*.012,dx*.012,0);else spin(o,0,0,dx*.012);
+    rotS.wa=rotS.wa*.6+dx*.012/d2*.4;rotS.wb=rotS.wb*.6+dy*.012/d2*.4;rotS.x=R.p.x;rotS.y=R.p.y;rotS.t=now}
+  else if(rotS.o&&now-rotS.t>400){const o=rotS.o,c=v=>Math.max(-10,Math.min(10,v));if(o.d==='3d'){o.wy=c(rotS.wa);o.wx=c(rotS.wb)}else o.wz=c(rotS.wa);rotS={o:null,x:0,y:0,t:0,wa:0,wb:0}}
 
   const dt=Math.min(.033,(now-(lastF||now))/1000);lastF=now;
   physics(dt,ps);
@@ -411,18 +447,21 @@ function loop(){
   }
   if(sel){const r=sel.s*.62,x=sel.x,y=sel.y,L=Math.min(22,r*.5);ctx.save();ctx.strokeStyle=A;ctx.lineWidth=3.5;ctx.lineCap='round';ctx.shadowColor=A;ctx.shadowBlur=14;
     for(const[sx,sy]of[[-1,-1],[1,-1],[1,1],[-1,1]]){ctx.beginPath();ctx.moveTo(x+sx*r,y+sy*(r-L));ctx.lineTo(x+sx*r,y+sy*r);ctx.lineTo(x+sx*(r-L),y+sy*r);ctx.stroke()}ctx.restore()}
+  for(const o of objs){if(o.g){ctx.save();ctx.setLineDash([6,5]);ctx.strokeStyle=`hsl(${o.g*67%360} 90% 65%)`;ctx.lineWidth=2;ctx.beginPath();ctx.arc(o.x,o.y,o.s*.58,0,7);ctx.stroke();ctx.restore()}
+    if(o.fix){const px=o.x+o.s*.42,py=o.y-o.s*.42;ctx.beginPath();ctx.arc(px,py,7,0,7);ctx.fillStyle='#fff';ctx.fill();ctx.beginPath();ctx.arc(px,py,3.5,0,7);ctx.fillStyle=A;ctx.fill()}}
   if(oh&&oprog>0){ctx.beginPath();ctx.arc(oh.x,oh.y,oh.s*.6+16,-Math.PI/2,-Math.PI/2+oprog*Math.PI*2);ctx.strokeStyle='#35e0d0';ctx.lineWidth=5;ctx.lineCap='round';ctx.stroke();ctx.lineCap='butt'}
+  chx.clearRect(0,0,W,H);
   hands.forEach((h,hi)=>{
     const mp=h.map(q=>map(q.x,q.y)),q=ps[hi];
-    ctx.beginPath();for(const[a,b]of BONES){ctx.moveTo(mp[a].x,mp[a].y);ctx.lineTo(mp[b].x,mp[b].y)}ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=2;ctx.stroke();
-    mp.forEach((m,i)=>{ctx.beginPath();ctx.arc(m.x,m.y,i===4||i===8?4.5:2.5,0,7);ctx.fillStyle='rgba(255,255,255,.9)';ctx.fill()});
+    chx.beginPath();for(const[a,b]of BONES){chx.moveTo(mp[a].x,mp[a].y);chx.lineTo(mp[b].x,mp[b].y)}chx.strokeStyle='rgba(255,255,255,.35)';chx.lineWidth=2;chx.stroke();
+    mp.forEach((m,i)=>{chx.beginPath();chx.arc(m.x,m.y,i===4||i===8?4.5:2.5,0,7);chx.fillStyle='rgba(255,255,255,.9)';chx.fill()});
     const c=q.p,pn=q.k==='pinch';
-    ctx.beginPath();ctx.arc(c.x,c.y,pn?11:17,0,7);ctx.strokeStyle=pn?'#35e0d0':'rgba(255,255,255,.9)';ctx.lineWidth=2.5;ctx.stroke();
-    if(pn){ctx.beginPath();ctx.arc(c.x,c.y,6,0,7);ctx.fillStyle='#35e0d0';ctx.fill()}
+    chx.beginPath();chx.arc(c.x,c.y,pn?11:17,0,7);chx.strokeStyle=pn?'#35e0d0':'rgba(255,255,255,.9)';chx.lineWidth=2.5;chx.stroke();
+    if(pn){chx.beginPath();chx.arc(c.x,c.y,6,0,7);chx.fillStyle='#35e0d0';chx.fill()}
   });
   renderer.render(scene,cam);
 }
-const rotS={o:null,x:0,y:0,t:0};
+let rotS={o:null,x:0,y:0,t:0,wa:0,wb:0};
 
 /* ---------- ishga tushirish ---------- */
 async function start(){
